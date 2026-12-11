@@ -823,6 +823,21 @@ E   At index 0 diff: 'SORT-A-later' != 'SORT-0-same'
 
 Зелений запуск `./scripts/test.sh`: код 0, ruff `All checks passed!`, mypy `Success: no issues found in 40 source files`, pytest `422 passed, 2 deselected in 62.89s` (421 + 1).
 
+### В4-9. `format_moment` у `pigeon/core/moments.py` (Т6.9)
+
+Тест: `tests/ingest/test_normalize.py::test_t6_9_format_moment` (шість значень із плану; для кожного `parse_moment(format_moment(x))` дає `x`). Т13.4 … Т13.8 лишилися без змін.
+
+Червоний запуск (`pytest tests/ingest`, без бази):
+
+```
+E   ImportError: cannot import name 'format_moment' from 'pigeon.core.moments' (/srv/pigeon/core/moments.py)
+1 error in 0.15s
+```
+
+Код: `_time` перенесено з `pigeon/service.py` у `pigeon/core/moments.py` під назвою `format_moment(us: int) -> str` без зміни поведінки; `service` імпортує її (усі виклики `_time` замінено).
+
+Зелений запуск `./scripts/test.sh`: код 0, ruff `All checks passed!`, mypy `Success: no issues found in 40 source files`, pytest `428 passed, 2 deselected in 60.28s` (422 + 6).
+
 ## Підсумкова перевірка
 
 Виконано на коміті `58afd86` (код застосунку далі не змінювався; після нього лише цей звіт). Усі запуски з обхідними шляхами середовища (`docs/05-environment.md`).

@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from pigeon.core.model import Entry, Invalid, Normalized, Race, RingReplacement, TimerEvent
+from pigeon.core.moments import format_moment, parse_moment
 from pigeon.ingest import is_identifier, normalize
 from tests.support import day26, us
 
@@ -358,3 +359,19 @@ def test_is_identifier_is_the_rule_of_r5() -> None:
     assert not is_identifier("") and not is_identifier("a" * 256)
     assert not is_identifier("a\x00b") and not is_identifier("\x00")
     assert not is_identifier("\ud800")  # a lone surrogate does not encode to UTF-8
+
+
+@pytest.mark.parametrize(
+    ("moment", "text"),
+    [
+        (0, "1970-01-01T00:00:00Z"),
+        (1780297950000000, "2026-06-01T07:12:30Z"),
+        (1780297950500000, "2026-06-01T07:12:30.5Z"),
+        (1780297950123456, "2026-06-01T07:12:30.123456Z"),
+        (-62135596800000000, "0001-01-01T00:00:00Z"),
+        (253402300799999999, "9999-12-31T23:59:59.999999Z"),
+    ],
+)
+def test_t6_9_format_moment(moment: int, text: str) -> None:
+    assert format_moment(moment) == text
+    assert parse_moment(format_moment(moment)) == (moment, ())

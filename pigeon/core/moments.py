@@ -1,17 +1,18 @@
 """Moments in time (R-3): integer microseconds since 1970-01-01T00:00:00Z, may be negative.
 
-`parse_moment` reads the time of an event (R-4).
+`parse_moment` reads the time of an event (R-4); `format_moment` writes a moment back as text.
 """
 
 import re
 from calendar import monthrange
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 
 # 0001-01-01T00:00:00Z and 9999-12-31T23:59:59.999999Z
 MIN_US = -62135596800000000
 MAX_US = 253402300799999999
 
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _DAYS_TO_EPOCH = date(1970, 1, 1).toordinal()
 _TIME = re.compile(
     r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})"
@@ -51,3 +52,11 @@ def parse_moment(value: object) -> tuple[int, tuple[str, ...]] | FieldError:
         return FieldError()
     # the digits after the sixth are dropped, not rounded (R-4)
     return microseconds, ("time_truncated_to_microseconds",) if len(fraction or "") > 6 else ()
+
+
+def format_moment(us: int) -> str:
+    """Integer microseconds -> `YYYY-MM-DDThh:mm:ssZ`; a fraction only when it is not zero."""
+    d = _EPOCH + timedelta(microseconds=us)
+    text = f"{d.year:04d}-{d.month:02d}-{d.day:02d}T{d.hour:02d}:{d.minute:02d}:{d.second:02d}"
+    fraction = f"{d.microsecond:06d}".rstrip("0")
+    return f"{text}.{fraction}Z" if fraction else f"{text}Z"
