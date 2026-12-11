@@ -3,7 +3,7 @@
 import json
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -13,7 +13,7 @@ import pytest
 
 from pigeon.core.model import Entry, Normalized, Race
 from pigeon.storage import PostgresStorage, Storage
-from tests.fakes import BrokenStorage, DownStorage
+from tests.fakes import BrokenStorage, DownStorage, SpyStorage
 from tests.ingest.test_normalize import T6_7_CASES
 from tests.support import day26
 
@@ -302,6 +302,49 @@ def test_t7_21_a_huge_distance_is_refused_and_the_app_stays_alive(base: str, db:
     for table in (*TABLES, "event_conflicts"):
         assert count(db, table) == 0, table
     assert httpx.get(base + "/healthz").status_code == 200
+
+
+MAX_BODY = 1_048_576
+CHECK_EVENT = b'{"type":"ring_replaced","old_ring":"CHK-A","new_ring":"CHK-B"}'
+TOO_LARGE = '{"status":"invalid","reason":"body_too_large"}'
+
+
+def padded(size: int) -> bytes:
+    return CHECK_EVENT + b" " * (size - len(CHECK_EVENT))
+
+
+def chunks(data: bytes) -> Iterator[bytes]:
+    for start in range(0, len(data), 65_536):
+        yield data[start : start + 65_536]
+
+
+def test_t7_22_the_body_is_at_most_1_048_576_bytes(
+    base: str, db: Db, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO", logger="pigeon")
+    r = post(base, padded(MAX_BODY + 1))
+    assert (r.status_code, r.text) == (413, TOO_LARGE)
+    assert r.headers["content-type"] == "application/json"
+    # the same body without Content-Length: sent in chunks
+    r = httpx.post(base + "/events", content=chunks(padded(MAX_BODY + 1)))
+    assert (r.status_code, r.text) == (413, TOO_LARGE)
+    lines = [m.getMessage() for m in caplog.records if m.levelname == "WARNING"]
+    assert lines.count("event_invalid status=413 reason=body_too_large") == 2
+    for table in (*TABLES, "event_conflicts"):
+        assert count(db, table) == 0, table
+    assert status_of(post(base, padded(MAX_BODY))) == "accepted"  # exactly at the limit
+    assert status_of(post(base, CHECK_EVENT)) == "duplicate"
+    # a chunked body at the limit is read whole as well
+    r = httpx.post(base + "/events", content=chunks(padded(MAX_BODY)))
+    assert status_of(r) == "duplicate"
+
+
+def test_t7_22_a_body_over_the_limit_is_not_stored(serve: Callable[[Storage], str]) -> None:
+    spy = SpyStorage()
+    url = serve(spy) + "/events"
+    assert httpx.post(url, content=padded(MAX_BODY + 1)).status_code == 413
+    assert httpx.post(url, content=chunks(padded(MAX_BODY + 1))).status_code == 413
+    assert spy.calls == []
 
 
 def test_conflict_is_logged(base: str, caplog: pytest.LogCaptureFixture) -> None:

@@ -17,6 +17,26 @@ log = logging.getLogger("pigeon")
 INDEX_HTML = Path(__file__).parent / "static" / "index.html"
 
 
+MAX_BODY = 1_048_576  # bytes of a POST /events body; longer gets 413 (plan R-9, V4-6)
+
+
+async def _read_body(request: Request) -> bytes | None:
+    """The body, or None when it is longer than MAX_BODY: then it is not read to the end."""
+    declared = request.headers.get("content-length")
+    if declared is not None and declared.isascii() and declared.isdigit():
+        digits = declared.lstrip("0")  # no int() of a header that may be thousands of digits long
+        if len(digits) > len(str(MAX_BODY)) or (digits and int(digits) > MAX_BODY):
+            return None
+    parts: list[bytes] = []
+    size = 0
+    async for chunk in request.stream():  # also for a body without Content-Length
+        size += len(chunk)
+        if size > MAX_BODY:
+            return None
+        parts.append(chunk)
+    return b"".join(parts)
+
+
 def _json(body: str, status: int = 200, headers: dict[str, str] | None = None) -> Response:
     return Response(body, status_code=status, media_type="application/json", headers=headers)
 
@@ -32,7 +52,10 @@ def create_app(storage: Storage) -> Starlette:
         return _json(r.body, r.status)
 
     async def post_events(request: Request) -> Response:
-        body = await request.body()  # bytes, whatever the Content-Type says
+        body = await _read_body(request)  # bytes, whatever the Content-Type says
+        if body is None:
+            log.warning("event_invalid status=413 reason=body_too_large")
+            return _json('{"status":"invalid","reason":"body_too_large"}', 413)
         r = await run_in_threadpool(service.ingest_event, guarded, body)
         return _json(r.body, r.status)
 

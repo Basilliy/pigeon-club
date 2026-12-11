@@ -775,6 +775,22 @@ FAILED tests/core/test_race.py::test_t4_24_arrivals_are_found_by_ring
 
 Зелений запуск: `pytest -k t4_24 --durations=2` → `1 passed`, 0,25 с. `./scripts/test.sh`: код 0, ruff `All checks passed!`, mypy `Success: no issues found in 40 source files`, pytest `417 passed, 2 deselected in 59.45s` (416 + 1).
 
+### В4-6. `POST /events`: тіло не довше за 1 048 576 байт (Т7.22)
+
+Тести: `tests/http/test_events.py` — у порядку плану: 1 048 577 байт → 413 `{"status":"invalid","reason":"body_too_large"}`; те саме частинами без `Content-Length` → 413; два рядки журналу `event_invalid status=413 reason=body_too_large` (WARNING); усі таблиці порожні; рівно 1 048 576 байт → 200 `accepted`; та сама подія на 62 байти → 200 `duplicate`; тіло на межі частинами → `duplicate`. Другий тест — шпигун (`SpyStorage`): жодного виклику сховища для 413.
+
+Червоний запуск (`docker compose --profile test run --rm --build tests pytest tests/http/test_events.py -k t7_22`):
+
+```
+E   assert (200, '{"status":"accepted"}') == (413, '{"stat..._too_large"}')
+E   assert 200 == 413
+2 failed, 27 deselected in 0.77s
+```
+
+Код: `pigeon/web.py` — стала `MAX_BODY`, `_read_body`: `Content-Length` з одних ASCII-цифр і більший за межу → `None` без читання (довжина заголовка порівнюється за кількістю цифр, `int()` лише для не довшого за 7 цифр), інакше читання частинами через `request.stream()` із припиненням після перевищення; `post_events` на `None` пише рядок журналу й віддає 413. Тіло до межі передається в `service.ingest_event` як раніше.
+
+Зелений запуск `./scripts/test.sh`: код 0, ruff `All checks passed!`, mypy `Success: no issues found in 40 source files`, pytest `419 passed, 2 deselected in 61.59s` (417 + 2).
+
 ## Підсумкова перевірка
 
 Виконано на коміті `58afd86` (код застосунку далі не змінювався; після нього лише цей звіт). Усі запуски з обхідними шляхами середовища (`docs/05-environment.md`).
