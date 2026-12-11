@@ -868,6 +868,21 @@ MISSING 'Вартість читання': 1
 
 `./scripts/test.sh`: код 0, ruff `All checks passed!`, mypy `Success: no issues found in 40 source files`, pytest `428 passed, 2 deselected in 60.29s` (без змін).
 
+### В4-11. `.gitignore` і файл `.pyc` в індексі (Т14.5)
+
+Т14.5 — перевірка командами, без pytest. Червоний запуск до змін:
+
+```
+$ git ls-files '*.pyc'
+scratch/__pycache__/verify_examples.cpython-313.pyc
+```
+
+Зміни: у `.gitignore` додано `__pycache__/` і `*.pyc`; `git rm --cached scratch/__pycache__/verify_examples.cpython-313.pyc` (файл на диску лишився, історія не переписувалася, `S-2`).
+
+Зелений запуск (після коміту): `git ls-files '*.pyc'` — нічого; після `python3 scratch/verify_examples.py` `git status --porcelain` — нічого.
+
+`./scripts/test.sh`: код 0, ruff `All checks passed!`, mypy `Success: no issues found in 40 source files`, pytest `428 passed, 2 deselected` (без змін).
+
 ## Підсумкова перевірка
 
 Виконано на коміті `58afd86` (код застосунку далі не змінювався; після нього лише цей звіт). Усі запуски з обхідними шляхами середовища (`docs/05-environment.md`).
