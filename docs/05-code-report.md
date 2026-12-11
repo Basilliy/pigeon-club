@@ -838,6 +838,36 @@ E   ImportError: cannot import name 'format_moment' from 'pigeon.core.moments' (
 
 Зелений запуск `./scripts/test.sh`: код 0, ruff `All checks passed!`, mypy `Success: no issues found in 40 source files`, pytest `428 passed, 2 deselected in 60.28s` (422 + 6).
 
+### В4-10. Документи: `README.md`, `docs/ASSUMPTIONS.md`, `docs/MISSING.md` (Т14.6)
+
+Тексти вписано з підрозділу «Тексти для документів» плану дослівно (розділ README і розділ MISSING програмно звірено з текстом плану: збіг). Т14.6 — перевірка командами (`grep -c`), без pytest.
+
+Червоний запуск (до змін; кількість збігів):
+
+```
+README 'Хто має доступ': 0
+README три твердження: 0 0 0
+ASSUMPTIONS 'Межа тіла': 0
+ASSUMPTIONS Р-8 '100 символів': 0
+MISSING рядок про межу тіла: 1
+MISSING 'Вартість читання': 0
+```
+
+Зміни: README — розділ «Хто має доступ» після «Як надіслати свій сценарій»; `docs/ASSUMPTIONS.md` — рядки `Р-8`, `A-19`, `A-22`, `Р-9` і новий рядок «Межа тіла» після `Р-11`; `docs/MISSING.md` — прибрано рядок про верхню межу тіла, додано три рядки в «Не робимо» і розділ «Вартість читання».
+
+Зелений запуск (ті самі команди після змін):
+
+```
+README 'Хто має доступ': 1
+README три твердження: 1 1 1
+ASSUMPTIONS 'Межа тіла': 1
+ASSUMPTIONS Р-8 '100 символів': 1
+MISSING рядок про межу тіла: 0
+MISSING 'Вартість читання': 1
+```
+
+`./scripts/test.sh`: код 0, ruff `All checks passed!`, mypy `Success: no issues found in 40 source files`, pytest `428 passed, 2 deselected in 60.29s` (без змін).
+
 ## Підсумкова перевірка
 
 Виконано на коміті `58afd86` (код застосунку далі не змінювався; після нього лише цей звіт). Усі запуски з обхідними шляхами середовища (`docs/05-environment.md`).
