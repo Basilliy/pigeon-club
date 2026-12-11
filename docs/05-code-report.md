@@ -400,7 +400,7 @@ tests/http/test_results.py ................
 | `docker compose start db`, `GET /races/R3/results` | 200 `[{"ring":"UA-26-0030","speed_m_per_min":720.00}]`, `app` не перезапускався |
 | `docker compose down -v` | код 0 |
 
-Хеш коміту: див. нижче (записано окремим комітом після кроку).
+Хеш коміту: `5d41867` (`Step 8: GET /races/{race_id}/results`). Хеш записано окремим комітом одразу після нього.
 
 ## Підсумкова перевірка
 
