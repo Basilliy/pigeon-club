@@ -807,6 +807,22 @@ FAILED tests/http/test_results.py::test_t8_14_a_race_id_that_cannot_exist_is_404
 
 Зелений запуск `./scripts/test.sh`: код 0, ruff `All checks passed!`, mypy `Success: no issues found in 40 source files`, pytest `421 passed, 2 deselected in 60.72s` (419 + 2).
 
+### В4-8. `/api/v1/races`: порядок за моментом `release_at` (Т13.11)
+
+Тест: `tests/http/test_api.py::test_t13_11_…` (перегони `SORT-A-later` з `…06:00:00.5Z` і `SORT-B-earlier` з `…06:00:00Z`; додано третіх, `SORT-0-same`, з тим самим моментом, що в B, записаного як `+00:00`, — за рівних моментів порядок за `race_id`).
+
+Червоний запуск (`docker compose --profile test run --rm --build tests pytest tests/http/test_api.py -k t13_11`):
+
+```
+E   AssertionError: assert ['SORT-A-late...RT-B-earlier'] == ['SORT-0-same...SORT-A-later']
+E   At index 0 diff: 'SORT-A-later' != 'SORT-0-same'
+1 failed, 14 deselected in 0.54s
+```
+
+Код: `races_list` сортує за парою (`release_at` як ціле, `race_id`), а не за текстом часу.
+
+Зелений запуск `./scripts/test.sh`: код 0, ruff `All checks passed!`, mypy `Success: no issues found in 40 source files`, pytest `422 passed, 2 deselected in 62.89s` (421 + 1).
+
 ## Підсумкова перевірка
 
 Виконано на коміті `58afd86` (код застосунку далі не змінювався; після нього лише цей звіт). Усі запуски з обхідними шляхами середовища (`docs/05-environment.md`).

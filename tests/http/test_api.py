@@ -231,6 +231,29 @@ def test_t13_8_list_of_races(base: str) -> None:
     }
 
 
+def sort_race(race_id: str, release_at: str) -> dict[str, Any]:
+    return {
+        "type": "race",
+        "race_id": race_id,
+        "release_at": release_at,
+        "entries": [{"ring": f"{race_id}-1", "loft_id": "L"}],
+        "distances_m": {"L": 60000},
+    }
+
+
+def test_t13_11_races_are_ordered_by_the_moment_not_by_the_text(base: str) -> None:
+    send_all(
+        base,
+        [
+            sort_race("SORT-A-later", "2031-01-01T06:00:00.5Z"),
+            sort_race("SORT-B-earlier", "2031-01-01T06:00:00Z"),
+            sort_race("SORT-0-same", "2031-01-01T06:00:00+00:00"),  # the same moment as B
+        ],
+    )
+    ids = [line["race_id"] for line in get(base, "/api/v1/races").json()["races"]]
+    assert ids == ["SORT-0-same", "SORT-B-earlier", "SORT-A-later"]  # equal moments: by race_id
+
+
 def test_the_list_counts_entries_after_dropping_a_repeated_ring(base: str) -> None:
     send_all(
         base,

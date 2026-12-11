@@ -140,19 +140,18 @@ def birds(storage: Storage) -> ServiceResponse:
 def races_list(storage: Storage) -> ServiceResponse:
     """`GET /api/v1/races`: one line per race, by release time."""
     season = storage.load_all()
-    lines = []
+    lines: list[tuple[int, str, dict[str, object]]] = []
     for race in season.races:
         outcome = compute_race(race, season.timer_events, season.replacements)
-        lines.append(
-            {
-                "race_id": race.race_id,
-                "release_at": _time(race.release_at),
-                "entries": len(outcome.entries),
-                "finished": sum(e.status == "finished" for e in outcome.entries),
-            }
-        )
-    lines.sort(key=lambda line: (line["release_at"], line["race_id"]))
-    return _ok({"races": lines})
+        line: dict[str, object] = {
+            "race_id": race.race_id,
+            "release_at": _time(race.release_at),
+            "entries": len(outcome.entries),
+            "finished": sum(e.status == "finished" for e in outcome.entries),
+        }
+        lines.append((race.release_at, race.race_id, line))
+    lines.sort(key=lambda item: item[:2])  # by the moment as an integer, not by its text (V4-8)
+    return _ok({"races": [line for _, _, line in lines]})
 
 
 def race_detail(storage: Storage, race_id: str) -> ServiceResponse:
