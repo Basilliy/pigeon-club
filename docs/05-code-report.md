@@ -508,7 +508,7 @@ tests/simulator: 46 passed in 16.13s
 - `docker compose stop app` при працюючому симуляторі → у журналі `SIM RETRY`; після `start app` симулятор працює далі (після перезапуску симулятора — `SIM RETRY attempt=1 reason=URLError waiting for http://app:8080/healthz` і далі `SIM CHECK PASS`). Тіло відмови посеред циклу окремо перевірено тестом Т11.9 на підставному сервері.
 - `./scripts/check-persistence.sh` після змін compose → `check-persistence: OK`.
 
-Хеш коміту: HASH11
+Хеш коміту: e91cd5b (`Step 11: timer simulator`)
 
 ## Підсумкова перевірка
 
