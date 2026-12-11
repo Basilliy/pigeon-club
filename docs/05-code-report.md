@@ -466,7 +466,7 @@ check-persistence: OK      (код 0)
 
 Перевірка кроку (пункт 7 плану): `docker volume ls` показує `pigeon-club_pgdata`; `./scripts/test.sh` → код 0, ruff `All checks passed!`, mypy `Success: no issues found in 30 source files`, pytest `338 passed, 2 deselected` (338 колишніх; 2 нові тести груп вимкнені за замовчуванням).
 
-Хеш коміту: `HASH10` (`Step 10: data survive down and up, check-persistence.sh`).
+Хеш коміту: `3e7503f` (`Step 10: data survive down and up, check-persistence.sh`).
 
 ## Підсумкова перевірка
 
