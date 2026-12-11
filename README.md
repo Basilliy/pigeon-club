@@ -27,7 +27,19 @@ curl -s http://localhost:8080/races/R1/results    # [{"ring":"UA-26-0001","speed
 
 Дані `db` лежать в іменованому томі `pgdata`: `docker compose down` їх зберігає, а `docker compose down -v` видаляє разом з томом.
 
-Потрібні лише Docker і `docker compose`. Порт на машині змінює змінна `APP_PORT` (за замовчуванням 8080). Зараз працюють `db` (PostgreSQL) і `app` (`/healthz`, `POST /events`, `GET /races/{race_id}/results`, `GET /api/v1/conflicts`); решта сервісів зʼявиться в наступних кроках плану (`docs/02-plan.md`).
+Потрібні лише Docker і `docker compose`. Порт на машині змінює змінна `APP_PORT` (за замовчуванням 8080). Зараз працюють `db` (PostgreSQL), `app` (`/healthz`, `POST /events`, `GET /races/{race_id}/results`, `GET /api/v1/conflicts`) і `simulator`; решта зʼявиться в наступних кроках плану (`docs/02-plan.md`).
+
+## Симулятор таймерів
+
+Сервіс `simulator` стартує разом з іншими (`docker compose up -d --wait`) і шле застосунку сезон із чотирьох перегонів, усі ідентифікатори з префіксом `SIM-`. Події кожного циклу надходять у випадковому порядку, частина з повторами; після циклу він читає результати чотирьох перегонів і порівнює з очікуваними. У журналі видно результат:
+
+```sh
+docker compose logs simulator    # ... SIM CHECK PASS races=4
+docker compose stop simulator    # зупиняє лише симулятор
+./scripts/check-simulator.sh     # один цикл і перевірка; код 0 лише при SIM CHECK PASS
+```
+
+Файл сезону — `simulator/season.json`. Налаштування (змінні середовища): `SIM_TARGET_URL` (`http://app:8080`), `SIM_INTERVAL_MS` (100), `SIM_PAUSE_S` (30), `SIM_SEED` (1). Режими: `python -m simulator run|once|verify`. Якщо в базі лежать дані іншої версії сезону, симулятор друкує `SIM CONFLICT`; чиста база: `docker compose down -v`.
 
 ## Тести
 

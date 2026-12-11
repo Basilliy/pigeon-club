@@ -1,0 +1,5 @@
+extend = "../pyproject.toml"
+
+[lint.flake8-tidy-imports.banned-api]
+"psycopg2".msg = "psycopg 3 is used, not psycopg2"
+"pigeon".msg = "the simulator knows only the HTTP protocol (M-3) and must not import pigeon"

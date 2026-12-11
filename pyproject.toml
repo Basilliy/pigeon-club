@@ -10,7 +10,7 @@ markers = [
 ]
 
 [tool.mypy]
-files = ["pigeon", "tests"]
+files = ["pigeon", "simulator", "tests"]
 strict = true
 cache_dir = "/tmp/.mypy_cache"
 mypy_path = "$MYPY_CONFIG_FILE_DIR"

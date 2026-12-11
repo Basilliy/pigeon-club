@@ -1,0 +1,92 @@
+{
+ "races": [
+  {"race_id": "SIM-R1", "release_at": "2026-05-03T06:00:00Z", "entries": [{"ring": "SIM-UA-26-0001", "loft_id": "SIM-L1"}, {"ring": "SIM-UA-26-0002", "loft_id": "SIM-L1"}, {"ring": "SIM-UA-26-0003", "loft_id": "SIM-L2"}, {"ring": "SIM-UA-26-0004", "loft_id": "SIM-L2"}, {"ring": "SIM-UA-26-0005", "loft_id": "SIM-L1"}, {"ring": "SIM-UA-26-0006", "loft_id": "SIM-L3"}, {"ring": "SIM-UA-26-0007", "loft_id": "SIM-L3"}], "distances_m": {"SIM-L1": 100000, "SIM-L2": 120000, "SIM-L3": 90000}},
+  {"race_id": "SIM-R2", "release_at": "2026-05-10T06:00:00Z", "entries": [{"ring": "SIM-UA-26-0001", "loft_id": "SIM-L1"}, {"ring": "SIM-UA-26-0002", "loft_id": "SIM-L1"}, {"ring": "SIM-UA-26-0003", "loft_id": "SIM-L2"}, {"ring": "SIM-UA-26-0004", "loft_id": "SIM-L2"}, {"ring": "SIM-UA-26-0005", "loft_id": "SIM-L1"}, {"ring": "SIM-UA-26-0006", "loft_id": "SIM-L3"}, {"ring": "SIM-UA-26-0007", "loft_id": "SIM-L3"}], "distances_m": {"SIM-L1": 150000, "SIM-L2": 144000, "SIM-L3": 90000}},
+  {"race_id": "SIM-R3", "release_at": "2026-05-17T06:00:00Z", "entries": [{"ring": "SIM-UA-26-0001", "loft_id": "SIM-L1"}, {"ring": "SIM-UA-26-0002", "loft_id": "SIM-L1"}, {"ring": "SIM-UA-26-0103", "loft_id": "SIM-L2"}, {"ring": "SIM-UA-26-0004", "loft_id": "SIM-L2"}, {"ring": "SIM-UA-26-0105", "loft_id": "SIM-L1"}, {"ring": "SIM-UA-26-0006", "loft_id": "SIM-L3"}, {"ring": "SIM-UA-26-0007", "loft_id": "SIM-L3"}], "distances_m": {"SIM-L1": 80000, "SIM-L2": 150000, "SIM-L3": 96000}},
+  {"race_id": "SIM-R4", "release_at": "2026-05-24T06:00:00Z", "entries": [{"ring": "SIM-UA-26-0001", "loft_id": "SIM-L1"}, {"ring": "SIM-UA-26-0002", "loft_id": "SIM-L1"}, {"ring": "SIM-UA-26-0103", "loft_id": "SIM-L2"}, {"ring": "SIM-UA-26-0104", "loft_id": "SIM-L2"}, {"ring": "SIM-UA-26-0105", "loft_id": "SIM-L1"}, {"ring": "SIM-UA-26-0006", "loft_id": "SIM-L3"}, {"ring": "SIM-UA-26-0007", "loft_id": "SIM-L3"}], "distances_m": {"SIM-L1": 246913, "SIM-L2": 120000, "SIM-L3": 108000}}
+ ],
+ "ring_replacements": [
+  {"old_ring": "SIM-UA-26-0003", "new_ring": "SIM-UA-26-0103", "late": false},
+  {"old_ring": "SIM-UA-26-0004", "new_ring": "SIM-UA-26-0104", "late": true}
+ ],
+ "timers": [
+  {"timer_id": "SIM-T1", "silent": false, "timeline": [
+   {"kind": "arrival", "true": "2026-05-02T18:00:00Z", "race_id": "SIM-R1", "ring": "SIM-UA-26-0002"},
+   {"kind": "arrival", "true": "2026-05-03T06:51:12Z", "race_id": "SIM-R1", "ring": "SIM-UA-26-0001"},
+   {"kind": "arrival", "true": "2026-05-03T06:56:00Z", "race_id": "SIM-R1", "ring": "SIM-UA-26-0001"},
+   {"kind": "arrival", "true": "2026-05-03T07:20:00Z", "race_id": "SIM-R1", "ring": "SIM-UA-26-0005"},
+   {"kind": "arrival", "true": "2026-05-03T07:30:00Z", "race_id": "SIM-R1", "ring": "SIM-UA-26-0999"},
+   {"kind": "arrival", "true": "2026-05-10T08:00:00Z", "race_id": "SIM-R2", "ring": "SIM-UA-26-0001"},
+   {"kind": "arrival", "true": "2026-05-10T08:05:00Z", "race_id": "SIM-R2", "ring": "SIM-UA-26-0105"},
+   {"kind": "arrival", "true": "2026-05-17T07:06:40Z", "race_id": "SIM-R3", "ring": "SIM-UA-26-0001"},
+   {"kind": "arrival", "true": "2026-05-17T07:20:00Z", "race_id": "SIM-R3", "ring": "SIM-UA-26-0105"},
+   {"kind": "arrival", "true": "2026-05-24T09:20:00Z", "race_id": "SIM-R4", "ring": "SIM-UA-26-0001"},
+   {"kind": "arrival", "true": "2026-05-24T09:30:00Z", "race_id": "SIM-R4", "ring": "SIM-UA-26-0105"}
+  ]},
+  {"timer_id": "SIM-T2", "silent": false, "timeline": [
+   {"kind": "power_on", "true": "2026-05-03T06:50:00Z", "reset_to": "2000-01-01T00:00:00Z"},
+   {"kind": "arrival", "true": "2026-05-03T07:30:00Z", "race_id": "SIM-R1", "ring": "SIM-UA-26-0003"},
+   {"kind": "clock_check", "true": "2026-05-03T07:50:00Z"},
+   {"kind": "arrival", "true": "2026-05-03T08:00:00Z", "race_id": "SIM-R1", "ring": "SIM-UA-26-0004"},
+   {"kind": "arrival", "true": "2026-05-10T07:36:00Z", "race_id": "SIM-R2", "ring": "SIM-UA-26-0003"},
+   {"kind": "arrival", "true": "2026-05-10T08:00:00Z", "race_id": "SIM-R2", "ring": "SIM-UA-26-0004"},
+   {"kind": "power_on", "true": "2026-05-17T04:55:00Z", "reset_to": "2030-01-01T00:00:00Z"},
+   {"kind": "clock_check", "true": "2026-05-17T05:00:00Z"},
+   {"kind": "arrival", "true": "2026-05-17T07:40:00Z", "race_id": "SIM-R3", "ring": "SIM-UA-26-0103"},
+   {"kind": "arrival", "true": "2026-05-17T08:00:00Z", "race_id": "SIM-R3", "ring": "SIM-UA-26-0104"},
+   {"kind": "arrival", "true": "2026-05-24T07:20:00Z", "race_id": "SIM-R4", "ring": "SIM-UA-26-0103"},
+   {"kind": "arrival", "true": "2026-05-24T08:00:00Z", "race_id": "SIM-R4", "ring": "SIM-UA-26-0104"}
+  ]},
+  {"timer_id": "SIM-T3", "silent": true, "timeline": [
+   {"kind": "arrival", "true": "2026-05-03T07:15:00Z", "race_id": "SIM-R1", "ring": "SIM-UA-26-0006"},
+   {"kind": "arrival", "true": "2026-05-03T07:30:00Z", "race_id": "SIM-R1", "ring": "SIM-UA-26-0007"},
+   {"kind": "power_on", "true": "2026-05-10T06:40:00Z", "reset_to": "2000-01-01T00:00:00Z"},
+   {"kind": "arrival", "true": "2026-05-10T07:10:00Z", "race_id": "SIM-R2", "ring": "SIM-UA-26-0006"},
+   {"kind": "arrival", "true": "2026-05-10T07:20:00Z", "race_id": "SIM-R2", "ring": "SIM-UA-26-0007"},
+   {"kind": "power_on", "true": "2026-05-10T07:45:00Z", "reset_to": "2000-01-01T00:00:00Z"},
+   {"kind": "clock_check", "true": "2026-05-10T07:55:00Z"},
+   {"kind": "arrival", "true": "2026-05-10T08:05:00Z", "race_id": "SIM-R2", "ring": "SIM-UA-26-0007"},
+   {"kind": "arrival", "true": "2026-05-17T07:20:00Z", "race_id": "SIM-R3", "ring": "SIM-UA-26-0006"},
+   {"kind": "arrival", "true": "2026-05-17T07:36:00Z", "race_id": "SIM-R3", "ring": "SIM-UA-26-0007"},
+   {"kind": "arrival", "true": "2026-05-24T07:30:00Z", "race_id": "SIM-R4", "ring": "SIM-UA-26-0006"},
+   {"kind": "arrival", "true": "2026-05-24T08:00:00Z", "race_id": "SIM-R4", "ring": "SIM-UA-26-0007"}
+  ]}
+ ],
+ "expected_results": {
+  "SIM-R1": [
+   {"ring": "SIM-UA-26-0001", "speed_m_per_min": 1953.13},
+   {"ring": "SIM-UA-26-0003", "speed_m_per_min": 1333.33},
+   {"ring": "SIM-UA-26-0005", "speed_m_per_min": 1250.00},
+   {"ring": "SIM-UA-26-0006", "speed_m_per_min": 1200.00},
+   {"ring": "SIM-UA-26-0004", "speed_m_per_min": 1000.00},
+   {"ring": "SIM-UA-26-0007", "speed_m_per_min": 1000.00}
+  ],
+  "SIM-R2": [
+   {"ring": "SIM-UA-26-0003", "speed_m_per_min": 1500.00},
+   {"ring": "SIM-UA-26-0001", "speed_m_per_min": 1250.00},
+   {"ring": "SIM-UA-26-0004", "speed_m_per_min": 1200.00},
+   {"ring": "SIM-UA-26-0007", "speed_m_per_min": 720.00}
+  ],
+  "SIM-R3": [
+   {"ring": "SIM-UA-26-0103", "speed_m_per_min": 1500.00},
+   {"ring": "SIM-UA-26-0004", "speed_m_per_min": 1250.00},
+   {"ring": "SIM-UA-26-0001", "speed_m_per_min": 1200.00},
+   {"ring": "SIM-UA-26-0006", "speed_m_per_min": 1200.00},
+   {"ring": "SIM-UA-26-0007", "speed_m_per_min": 1000.00},
+   {"ring": "SIM-UA-26-0105", "speed_m_per_min": 1000.00}
+  ],
+  "SIM-R4": [
+   {"ring": "SIM-UA-26-0103", "speed_m_per_min": 1500.00},
+   {"ring": "SIM-UA-26-0001", "speed_m_per_min": 1234.57},
+   {"ring": "SIM-UA-26-0006", "speed_m_per_min": 1200.00},
+   {"ring": "SIM-UA-26-0105", "speed_m_per_min": 1175.78},
+   {"ring": "SIM-UA-26-0104", "speed_m_per_min": 1000.00},
+   {"ring": "SIM-UA-26-0007", "speed_m_per_min": 900.00}
+  ]
+ },
+ "expected_notes": {
+  "SIM-R2/SIM-UA-26-0005": "Птах справді долетів о 08:05:00 з новим кільцем SIM-UA-26-0105, але власник не надіслав ring_replaced. За припущенням A-8 застосунок заміну не вгадує: у результатах птаха немає.",
+  "SIM-R2/SIM-UA-26-0006": "Птах справді долетів о 07:10:00, але в сегменті годинника без clock_check. За припущенням A-2 час невідомий: у результатах птаха немає.",
+  "SIM-R2/SIM-UA-26-0007": "Справжній перший захід о 07:20:00 (швидкість 1125.00) лежить у сегменті без clock_check. За припущенням A-3 застосунок бере повторний захід о 08:05:00: очікувано 720.00. Це нижня межа швидкості, а не справжня швидкість."
+ }
+}

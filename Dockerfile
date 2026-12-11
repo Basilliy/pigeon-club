@@ -4,6 +4,7 @@ WORKDIR /srv
 COPY requirements.txt .
 RUN pip install --no-cache-dir --only-binary=:all: -r requirements.txt
 COPY pigeon/ pigeon/
+COPY simulator/ simulator/
 USER nobody
 EXPOSE 8080
 CMD ["python", "-m", "pigeon"]

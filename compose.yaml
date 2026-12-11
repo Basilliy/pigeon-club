@@ -17,6 +17,13 @@ services:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]
       interval: 2s
       retries: 30
+  simulator:
+    build: {context: ., target: runtime}
+    # entrypoint + command: `docker compose run simulator once` replaces only the mode
+    entrypoint: ["python", "-m", "simulator"]
+    command: ["run"]
+    environment: {SIM_TARGET_URL: "http://app:8080"}
+    depends_on: {app: {condition: service_healthy}}
   test-db:
     profiles: [test]
     image: postgres:18.7-trixie
