@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from pigeon.core.protocol import Token, ranked, render_json, speed_token, to_protocol
 from pigeon.core.race import compute_race
 from pigeon.core.season import season_reliability
-from pigeon.ingest import Invalid, normalize
+from pigeon.ingest import Invalid, is_identifier, normalize
 from pigeon.storage import AppendResult, Storage
 
 log = logging.getLogger("pigeon")
@@ -61,6 +61,8 @@ def ingest_event(storage: Storage, body: bytes) -> ServiceResponse:
 
 def race_results(storage: Storage, race_id: str) -> ServiceResponse:
     """`GET /races/{race_id}/results`: load, compute, render. Nothing is cached (plan, step 8)."""
+    if not is_identifier(race_id):  # no such race can be stored (R-5); the database is not asked
+        return ServiceResponse(404, '{"error":"race_not_found"}')
     context = storage.load_race_context(race_id)
     if context is None:
         return ServiceResponse(404, '{"error":"race_not_found"}')
@@ -155,6 +157,8 @@ def races_list(storage: Storage) -> ServiceResponse:
 
 def race_detail(storage: Storage, race_id: str) -> ServiceResponse:
     """`GET /api/v1/races/{race_id}`: the entries with every status, finished ones first."""
+    if not is_identifier(race_id):  # as in `race_results`
+        return ServiceResponse(404, '{"error":"race_not_found"}')
     context = storage.load_race_context(race_id)
     if context is None:
         return ServiceResponse(404, '{"error":"race_not_found"}')

@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from pigeon.core.model import Entry, Invalid, Normalized, Race, RingReplacement, TimerEvent
-from pigeon.ingest import normalize
+from pigeon.ingest import is_identifier, normalize
 from tests.support import day26, us
 
 ARRIVAL: dict[str, Any] = {
@@ -351,3 +351,10 @@ def test_t6_10_the_metres_text_is_at_most_100_characters() -> None:
     start = time.perf_counter()
     assert normalize(race("1." + "7" * 1_000_000)) == Invalid("invalid_field:distances_m")
     assert time.perf_counter() - start < 1
+
+
+def test_is_identifier_is_the_rule_of_r5() -> None:
+    assert is_identifier("R 1") and is_identifier("а" * 255) and is_identifier("7")
+    assert not is_identifier("") and not is_identifier("a" * 256)
+    assert not is_identifier("a\x00b") and not is_identifier("\x00")
+    assert not is_identifier("\ud800")  # a lone surrogate does not encode to UTF-8

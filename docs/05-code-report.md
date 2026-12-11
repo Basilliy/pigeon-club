@@ -791,6 +791,22 @@ E   assert 200 == 413
 
 Зелений запуск `./scripts/test.sh`: код 0, ruff `All checks passed!`, mypy `Success: no issues found in 40 source files`, pytest `419 passed, 2 deselected in 61.59s` (417 + 2).
 
+### В4-7. `race_id` зі шляху, який не є ідентифікатором, — 404 без звернення до сховища (Т8.14)
+
+Тести: `tests/http/test_results.py::test_t8_14_…` (запити `/races/%00/results`, `/api/v1/races/%00`, `/races/<256 літер a>/results` до справжньої бази: 404 `{"error":"race_not_found"}`, у журналі рівня ERROR нічого; ті самі три запити до `SpyStorage`: жодного виклику); `tests/ingest/test_normalize.py` (додатковий: `is_identifier`). Публічну `is_identifier` додано в `pigeon/ingest.py` до червоного запуску (інакше тести не імпортувалися), у `service` вона ще не використовувалася.
+
+Червоний запуск (`docker compose --profile test run --rm --build tests pytest tests/http/test_results.py tests/ingest -k "t8_14 or is_identifier"`):
+
+```
+psycopg.DataError: PostgreSQL text fields cannot contain NUL (0x00) bytes
+FAILED tests/http/test_results.py::test_t8_14_a_race_id_that_cannot_exist_is_404_and_storage_is_not_called
+1 failed, 1 passed, 129 deselected in 0.50s
+```
+
+Код: `is_identifier(text)` — та сама перевірка, що була в `_identifier` для рядка (`_identifier` тепер викликає її); `race_results` і `race_detail` першим рядком віддають 404 `race_not_found`, якщо `race_id` не є ідентифікатором.
+
+Зелений запуск `./scripts/test.sh`: код 0, ruff `All checks passed!`, mypy `Success: no issues found in 40 source files`, pytest `421 passed, 2 deselected in 60.72s` (419 + 2).
+
 ## Підсумкова перевірка
 
 Виконано на коміті `58afd86` (код застосунку далі не змінювався; після нього лише цей звіт). Усі запуски з обхідними шляхами середовища (`docs/05-environment.md`).

@@ -29,19 +29,24 @@ def _reject_constant(name: str) -> NoReturn:
     raise ValueError(f"{name} is not JSON")
 
 
+def is_identifier(text: str) -> bool:
+    """A string that can be an identifier (R-5): 1..255 characters, no U+0000, encodes to UTF-8."""
+    if not 1 <= len(text) <= _MAX_ID_LENGTH or "\x00" in text:
+        return False
+    try:
+        text.encode("utf-8")  # a lone surrogate (`\ud800`) cannot be encoded
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _identifier(value: object) -> str | None:
     """Opaque identifier (R-5): a string of 1..255 characters, or an integer written as such."""
     if type(value) is NumberToken:
         value = integer_text(value)
     if type(value) is not str:  # also excludes bool, None, list, dict
         return None
-    if not 1 <= len(value) <= _MAX_ID_LENGTH or "\x00" in value:
-        return None
-    try:
-        value.encode("utf-8")  # a lone surrogate (`\ud800`) cannot be encoded
-    except UnicodeEncodeError:
-        return None
-    return str(value)
+    return str(value) if is_identifier(value) else None
 
 
 def _required_id(obj: dict[str, object], name: str, field: str | None = None) -> str:

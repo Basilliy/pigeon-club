@@ -12,7 +12,7 @@ import httpx
 import pytest
 
 from pigeon.storage import PostgresStorage, Storage
-from tests.fakes import BrokenStorage, DownStorage
+from tests.fakes import BrokenStorage, DownStorage, SpyStorage
 from tests.http.test_events import RACE_R9, event, post, status_of
 
 FA = [json.loads(line) for line in (Path(__file__).parents[1] / "fixtures/fa.jsonl").open()]
@@ -275,3 +275,23 @@ def test_the_context_is_one_snapshot_and_the_connection_goes_back_clean(
         row = conn.execute("SHOW transaction_isolation").fetchone()
         assert row == ("read committed",)
     send(base, fa("arrival", timer_id="T1", seq=2))
+
+
+IMPOSSIBLE_PATHS = ["/races/%00/results", "/api/v1/races/%00", "/races/" + "a" * 256 + "/results"]
+
+
+def test_t8_14_a_race_id_that_cannot_exist_is_404_and_storage_is_not_called(
+    serve: Callable[[Storage], str], pg_storage: PostgresStorage, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("ERROR", logger="pigeon")
+    real = serve(pg_storage)
+    for path in IMPOSSIBLE_PATHS:
+        r = httpx.get(real + path)
+        assert (r.status_code, r.text) == (404, '{"error":"race_not_found"}'), path
+    assert caplog.records == []  # no stack trace in the log
+    spy = SpyStorage()
+    spied = serve(spy)
+    for path in IMPOSSIBLE_PATHS:
+        r = httpx.get(spied + path)
+        assert (r.status_code, r.text) == (404, '{"error":"race_not_found"}'), path
+    assert spy.calls == []
