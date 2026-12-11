@@ -133,3 +133,34 @@ def content_of(event: Race | TimerEvent | RingReplacement) -> tuple[object, ...]
             return (event.type, event.clock, event.true_time, event.race_id, event.ring)
         case RingReplacement():
             return ()  # the key is the whole content: a conflict cannot happen
+
+
+@dataclass(frozen=True)
+class SeasonContext:
+    """Everything of the club: what `season_reliability` and the race list need."""
+
+    races: tuple[Race, ...]
+    timer_events: tuple[TimerEvent, ...]
+    replacements: tuple[RingReplacement, ...]
+
+
+@dataclass(frozen=True)
+class BirdStart:
+    """One start of a bird: the race, the ring of the entry and what `compute_race` said."""
+
+    race_id: str
+    release_at: int
+    ring: str
+    status: str  # a status of EntryResult
+    doubtful: bool
+
+
+@dataclass(frozen=True)
+class BirdRow:
+    rings: tuple[str, ...]  # every ring of the class, ascending
+    starts: int
+    finished: int
+    not_recorded: int  # no_arrival, only_before_release
+    unconfirmed: int  # clock_unknown, no_distance: not counted as lost (analysis 7.1)
+    always_lost: bool
+    races: tuple[BirdStart, ...]

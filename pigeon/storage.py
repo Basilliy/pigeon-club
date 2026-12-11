@@ -16,6 +16,7 @@ from pigeon.core.model import (
     Race,
     RaceContext,
     RingReplacement,
+    SeasonContext,
     TimerEvent,
     content_of,
 )
@@ -51,6 +52,7 @@ class Storage(Protocol):
     def ping(self) -> None: ...
     def append(self, event: Normalized) -> AppendResult: ...
     def load_race_context(self, race_id: str) -> RaceContext | None: ...
+    def load_all(self) -> SeasonContext: ...
     def list_conflicts(self) -> list[ConflictRow]: ...
 
 
@@ -157,6 +159,52 @@ class PostgresStorage:
         )
         return RaceContext(
             race,
+            tuple(TimerEvent(*row) for row in events),
+            tuple(RingReplacement(*row) for row in replacements),
+        )
+
+    def load_all(self) -> SeasonContext:
+        """Every race, timer event and replacement from one snapshot (plan, step 13).
+
+        Reads whole tables: the club has tens of races. Replace it by a cache keyed on the last
+        `received_at` when a request gets slow (architecture, section 12, item 1).
+        """
+        try:
+            with self._pool.connection() as conn, conn.transaction():
+                conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                heads = conn.execute("SELECT race_id, release_at FROM races").fetchall()
+                entries = conn.execute(
+                    "SELECT race_id, ring, loft_id FROM race_entries ORDER BY race_id, position"
+                ).fetchall()
+                distances = conn.execute(
+                    "SELECT race_id, loft_id, meters FROM race_distances"
+                ).fetchall()
+                events = conn.execute(
+                    "SELECT timer_id, seq, type, clock, true_time, race_id, ring FROM timer_events"
+                    " ORDER BY timer_id, seq"
+                ).fetchall()
+                replacements = conn.execute(
+                    "SELECT old_ring, new_ring FROM ring_replacements ORDER BY old_ring, new_ring"
+                ).fetchall()
+        except (psycopg.OperationalError, psycopg_pool.PoolTimeout) as e:
+            raise StorageUnavailable from e
+        entries_by_race: dict[str, list[Entry]] = {}
+        for race_id, ring, loft_id in entries:
+            entries_by_race.setdefault(race_id, []).append(Entry(ring, loft_id))
+        distances_by_race: dict[str, dict[str, str]] = {}
+        for race_id, loft_id, meters in distances:
+            distances_by_race.setdefault(race_id, {})[loft_id] = meters
+        races = tuple(
+            Race(
+                race_id,
+                release_at,
+                tuple(entries_by_race.get(race_id, ())),
+                distances_by_race.get(race_id, {}),
+            )
+            for race_id, release_at in sorted(heads)
+        )
+        return SeasonContext(
+            races,
             tuple(TimerEvent(*row) for row in events),
             tuple(RingReplacement(*row) for row in replacements),
         )
@@ -270,6 +318,10 @@ class LoopGuard:
     def load_race_context(self, race_id: str) -> RaceContext | None:
         _forbid_event_loop("load_race_context")
         return self._inner.load_race_context(race_id)
+
+    def load_all(self) -> SeasonContext:
+        _forbid_event_loop("load_all")
+        return self._inner.load_all()
 
     def list_conflicts(self) -> list[ConflictRow]:
         _forbid_event_loop("list_conflicts")

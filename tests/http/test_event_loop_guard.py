@@ -18,6 +18,10 @@ REQUESTS: list[tuple[str, str, bytes | None, int, str | None]] = [
     ("GET", "/api/v1/conflicts", None, 200, None),  # T7.20
     # T8.13: the spy says "no such race"; the body tells a real route from the 404 of no route
     ("GET", "/races/R1/results", None, 404, '{"error":"race_not_found"}'),
+    # T13.10: `load_all` answers with an empty club, `load_race_context` with "no such race"
+    ("GET", "/api/v1/races", None, 200, '{"races":[]}'),
+    ("GET", "/api/v1/races/R1", None, 404, '{"error":"race_not_found"}'),
+    ("GET", "/api/v1/birds", None, 200, None),
 ]
 
 

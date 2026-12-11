@@ -4,9 +4,11 @@ import json
 import logging
 import re
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
-from pigeon.core.protocol import to_protocol
+from pigeon.core.protocol import Token, ranked, render_json, speed_token, to_protocol
 from pigeon.core.race import compute_race
+from pigeon.core.season import season_reliability
 from pigeon.ingest import Invalid, normalize
 from pigeon.storage import AppendResult, Storage
 
@@ -72,3 +74,126 @@ def conflicts(storage: Storage) -> ServiceResponse:
         for c in storage.list_conflicts()
     ]
     return ServiceResponse(200, _json({"conflicts": rows}))
+
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+_US = 1_000_000
+
+
+def _time(moment: int) -> str:
+    """Integer microseconds -> `YYYY-MM-DDThh:mm:ssZ`; a fraction only when it is not zero."""
+    d = _EPOCH + timedelta(microseconds=moment)
+    text = f"{d.year:04d}-{d.month:02d}-{d.day:02d}T{d.hour:02d}:{d.minute:02d}:{d.second:02d}"
+    fraction = f"{d.microsecond:06d}".rstrip("0")
+    return f"{text}.{fraction}Z" if fraction else f"{text}Z"
+
+
+def _now() -> str:
+    return _time((datetime.now(UTC) - _EPOCH) // timedelta(microseconds=1))
+
+
+def _seconds(microseconds: int) -> Token:
+    """Seconds as a JSON number written from the integer, so no float is involved."""
+    whole, fraction = divmod(microseconds, _US)
+    digits = f"{fraction:06d}".rstrip("0")
+    return Token(f"{whole}.{digits}" if digits else str(whole))
+
+
+def _ok(value: object) -> ServiceResponse:
+    return ServiceResponse(200, render_json(value))
+
+
+def birds(storage: Storage) -> ServiceResponse:
+    """`GET /api/v1/birds`: the reliability of every bird, computed from the log on each call."""
+    season = storage.load_all()
+    rows = season_reliability(season.races, season.timer_events, season.replacements)
+    return _ok(
+        {
+            "as_of": _now(),
+            "birds": [
+                {
+                    "rings": list(r.rings),
+                    "starts": r.starts,
+                    "finished": r.finished,
+                    "not_recorded": r.not_recorded,
+                    "unconfirmed": r.unconfirmed,
+                    "always_lost": r.always_lost,
+                    "races": [
+                        {
+                            "race_id": s.race_id,
+                            "release_at": _time(s.release_at),
+                            "ring": s.ring,
+                            "status": s.status,
+                            "doubtful": s.doubtful,
+                        }
+                        for s in r.races
+                    ],
+                }
+                for r in rows
+            ],
+        }
+    )
+
+
+def races_list(storage: Storage) -> ServiceResponse:
+    """`GET /api/v1/races`: one line per race, by release time."""
+    season = storage.load_all()
+    lines = []
+    for race in season.races:
+        outcome = compute_race(race, season.timer_events, season.replacements)
+        lines.append(
+            {
+                "race_id": race.race_id,
+                "release_at": _time(race.release_at),
+                "entries": len(outcome.entries),
+                "finished": sum(e.status == "finished" for e in outcome.entries),
+            }
+        )
+    lines.sort(key=lambda line: (line["release_at"], line["race_id"]))
+    return _ok({"races": lines})
+
+
+def race_detail(storage: Storage, race_id: str) -> ServiceResponse:
+    """`GET /api/v1/races/{race_id}`: the entries with every status, finished ones first."""
+    context = storage.load_race_context(race_id)
+    if context is None:
+        return ServiceResponse(404, '{"error":"race_not_found"}')
+    outcome = compute_race(context.race, context.timer_events, context.replacements)
+    entries: list[dict[str, object]] = [
+        {
+            "ring": e.ring,
+            "loft_id": e.loft_id,
+            "status": e.status,
+            "arrival_ring": e.arrival_ring,
+            "timer_id": e.timer_id,
+            "seq": e.seq,
+            "arrived_at": _time(e.arrived_at) if e.arrived_at is not None else None,
+            "clock_basis": e.clock_basis,
+            "flight_seconds": _seconds(e.flight_us) if e.flight_us is not None else None,
+            "speed_m_per_min": Token(speed_token(speed)),
+            "doubtful": e.doubtful,
+        }
+        for e, speed in ranked(outcome)
+    ]
+    entries += [
+        {"ring": e.ring, "loft_id": e.loft_id, "status": e.status}
+        for e in outcome.entries
+        if e.status != "finished"
+    ]
+    return _ok(
+        {
+            "race_id": outcome.race_id,
+            "release_at": _time(outcome.release_at),
+            "as_of": _now(),
+            "entries": entries,
+            "anomalies": [
+                {
+                    "kind": a.kind,
+                    "ring": a.ring,
+                    "timer_id": a.timer_id,
+                    "segment_start_seq": a.segment_start_seq,
+                }
+                for a in outcome.anomalies
+            ],
+        }
+    )

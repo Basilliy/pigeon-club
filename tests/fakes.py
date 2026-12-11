@@ -5,7 +5,7 @@ import threading
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from pigeon.core.model import Normalized, RaceContext
+from pigeon.core.model import Normalized, RaceContext, SeasonContext
 from pigeon.storage import AppendResult, ConflictRow, StorageUnavailable
 
 
@@ -19,6 +19,9 @@ class DownStorage:
         raise StorageUnavailable
 
     def load_race_context(self, race_id: str) -> RaceContext | None:
+        raise StorageUnavailable
+
+    def load_all(self) -> SeasonContext:
         raise StorageUnavailable
 
     def list_conflicts(self) -> list[ConflictRow]:
@@ -35,6 +38,9 @@ class BrokenStorage:
         raise RuntimeError("broken")
 
     def load_race_context(self, race_id: str) -> RaceContext | None:
+        raise RuntimeError("broken")
+
+    def load_all(self) -> SeasonContext:
         raise RuntimeError("broken")
 
     def list_conflicts(self) -> list[ConflictRow]:
@@ -65,6 +71,10 @@ class SpyStorage:
     def load_race_context(self, race_id: str) -> RaceContext | None:
         self.calls.append(("load_race_context", on_event_loop()))
         return None  # no such race
+
+    def load_all(self) -> SeasonContext:
+        self.calls.append(("load_all", on_event_loop()))
+        return SeasonContext((), (), ())  # an empty club
 
     def list_conflicts(self) -> list[ConflictRow]:
         self.calls.append(("list_conflicts", on_event_loop()))

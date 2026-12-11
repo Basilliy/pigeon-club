@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Голуб клубу: надійність птахів</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: light dark; --fg: #1d1d1f; --bg: #fff; --muted: #5a5a60; --line: #c8c8cc; --warn: #8a4b00; --bad: #a11; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #eee; --bg: #17171a; --muted: #a0a0a8; --line: #3a3a40; --warn: #f0b060; --bad: #ff8080; } }
+  body { font: 16px/1.45 system-ui, sans-serif; color: var(--fg); background: var(--bg); margin: 0 auto; padding: 16px; max-width: 64rem; }
+  h1 { font-size: 1.4rem; margin: 0 0 .25rem; }
+  h2 { font-size: 1.1rem; margin: 1.5rem 0 .5rem; }
+  .muted { color: var(--muted); }
+  .warn { color: var(--warn); }
+  .error { color: var(--bad); font-weight: 600; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: .3rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr.pick { cursor: pointer; }
+  tr.pick:hover, tr.pick:focus { background: color-mix(in srgb, var(--fg) 8%, transparent); outline: none; }
+  ul { padding-left: 1.2rem; }
+</style>
+</head>
+<body>
+<h1>Надійність птахів</h1>
+<p id="asof" class="muted"></p>
+<p class="muted">дані з префіксом SIM- надсилає симулятор</p>
+<p class="muted">Три стани результату: «долетів» (захід зафіксовано), «захід не зафіксовано» (таймер не записав птаха або запис раніше за випуск) і «не можемо підтвердити» (час таймера чи відстань невідомі: птаху це не зараховується як «загубився»). «Щоразу губиться» — щонайменше два старти і жодного зафіксованого заходу.</p>
+
+<h2>Птахи</h2>
+<div class="scroll"><div id="birds">завантаження…</div></div>
+
+<h2>Перегони</h2>
+<div class="scroll"><div id="races">завантаження…</div></div>
+
+<h2>Вибрані перегони</h2>
+<div class="scroll"><div id="race" class="muted">Виберіть перегони зі списку.</div></div>
+
+<script>
+"use strict";
+// Every value that comes from the server is put in with textContent, never as HTML:
+// ring and race identifiers are chosen by whoever sends the events.
+
+var STATUS = {
+  finished: "долетів",
+  no_arrival: "захід не зафіксовано",
+  only_before_release: "захід не зафіксовано (є лише записи до випуску)",
+  clock_unknown: "не можемо підтвердити (час таймера невідомий)",
+  no_distance: "не можемо підтвердити (немає відстані)"
+};
+
+function el(tag, text, className) {
+  var node = document.createElement(tag);
+  if (text !== undefined && text !== null) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function show(id, node) {
+  var box = document.getElementById(id);
+  box.className = "";
+  box.replaceChildren(node);
+}
+
+function fail(id, code) {
+  var box = document.getElementById(id);
+  box.className = "error";
+  box.replaceChildren(document.createTextNode("помилка: " + code));
+}
+
+function load(url, id, done) {
+  fetch(url, { cache: "no-store" }).then(function (response) {
+    if (response.status !== 200) { fail(id, response.status); return; }
+    // JSON.parse would turn the token 1250.00 into 1250; keep the speeds as the exact text
+    return response.text().then(function (text) {
+      done(JSON.parse(text.replace(/("speed_m_per_min":)(-?[0-9.]+)/g, '$1"$2"')));
+    });
+  }).catch(function (e) { fail(id, "мережа"); });
+}
+
+function table(headers, rows) {
+  var t = el("table");
+  var head = el("tr");
+  headers.forEach(function (h) { head.appendChild(el("th", h)); });
+  t.appendChild(head);
+  rows.forEach(function (r) { t.appendChild(r); });
+  return t;
+}
+
+function row(cells) {
+  var tr = el("tr");
+  cells.forEach(function (c) { tr.appendChild(el("td", c)); });
+  return tr;
+}
+
+function setAsOf(text) {
+  document.getElementById("asof").textContent =
+    "станом на " + text + "; запізнілі події можуть змінити таблицю";
+}
+
+function renderBirds(data) {
+  setAsOf(data.as_of);
+  if (data.birds.length === 0) { show("birds", el("p", "Птахів ще немає.", "muted")); return; }
+  show("birds", table(
+    ["Кільця", "Долетів", "Захід не зафіксовано", "Не можемо підтвердити", ""],
+    data.birds.map(function (b) {
+      return row([
+        b.rings.join(", "),
+        "долетів " + b.finished + " з " + b.starts,
+        "захід не зафіксовано: " + b.not_recorded,
+        "не можемо підтвердити: " + b.unconfirmed,
+        b.always_lost ? "щоразу губиться" : ""
+      ]);
+    })
+  ));
+}
+
+function renderRaces(data) {
+  if (data.races.length === 0) { show("races", el("p", "Перегонів ще немає.", "muted")); return; }
+  show("races", table(
+    ["Перегони", "Випуск", "Птахів", "Долетіло"],
+    data.races.map(function (r) {
+      var tr = row([r.race_id, r.release_at, String(r.entries), String(r.finished)]);
+      tr.className = "pick";
+      tr.tabIndex = 0;
+      var open = function () { loadRace(r.race_id); };
+      tr.addEventListener("click", open);
+      tr.addEventListener("keydown", function (e) { if (e.key === "Enter") open(); });
+      return tr;
+    })
+  ));
+}
+
+function anomalyText(a) {
+  if (a.kind === "duplicate_entry_ring") {
+    return "Кільце " + a.ring + " записане на ці перегони більше одного разу; діє перший запис";
+  }
+  if (a.kind === "inconsistent_clock_checks") {
+    var segment = a.segment_start_seq === null ? "від початку" : "від seq " + a.segment_start_seq;
+    return "Таймер " + a.timer_id + ", сегмент " + segment +
+      ": звірки годинника дають різні зсуви; час заходів цього сегмента взято за найближчою звіркою і він може бути хибним. " +
+      "Можливі причини: подія power_on цього таймера ще не дійшла, або годинник виставили між звірками; " +
+      "застосунок вважає, що звірка годинник не змінює (припущення A-1)";
+  }
+  return "Аномалія " + a.kind;
+}
+
+function renderRace(data) {
+  setAsOf(data.as_of);
+  var box = el("div");
+  box.appendChild(el("p", data.race_id + ", випуск " + data.release_at));
+  var lowerBound = el("span", "швидкість — нижня межа", "warn");
+  box.appendChild(table(
+    ["Кільце", "Стан", "Кільце заходу", "Час заходу", "Швидкість, м/хв"],
+    data.entries.map(function (e) {
+      var tr = row([
+        e.ring,
+        STATUS[e.status] || e.status,
+        e.arrival_ring === undefined ? "" : e.arrival_ring,
+        e.arrived_at === undefined ? "" : e.arrived_at,
+        e.speed_m_per_min === undefined ? "" : String(e.speed_m_per_min)
+      ]);
+      if (e.doubtful) {
+        var last = tr.lastChild;
+        last.appendChild(document.createTextNode(" "));
+        last.appendChild(lowerBound.cloneNode(true));
+      }
+      return tr;
+    })
+  ));
+  if (data.anomalies.length > 0) {
+    box.appendChild(el("h2", "Аномалії"));
+    var list = el("ul");
+    data.anomalies.forEach(function (a) { list.appendChild(el("li", anomalyText(a))); });
+    box.appendChild(list);
+  }
+  show("race", box);
+}
+
+function loadRace(raceId) {
+  load("/api/v1/races/" + encodeURIComponent(raceId), "race", renderRace);
+}
+
+load("/api/v1/birds", "birds", renderBirds);
+load("/api/v1/races", "races", renderRaces);
+</script>
+</body>
+</html>

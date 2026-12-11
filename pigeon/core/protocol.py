@@ -5,7 +5,7 @@ import math
 from collections.abc import Mapping, Sequence
 from fractions import Fraction
 
-from pigeon.core.model import RaceOutcome
+from pigeon.core.model import EntryResult, RaceOutcome
 
 
 class Token(str):
@@ -34,15 +34,25 @@ def render_json(value: object) -> str:
     return json.dumps(value)
 
 
-def to_protocol(outcome: RaceOutcome) -> str:
-    """Finished entries by exact speed descending, then by the entry's ring ascending (A-11)."""
+def ranked(outcome: RaceOutcome) -> list[tuple[EntryResult, Fraction]]:
+    """Finished entries with their exact speed: speed descending, then entry ring ascending (A-11).
+
+    The only place of sorting: the protocol and the details of a race both take the order from here.
+    """
     finished = []
     for e in outcome.entries:
         if e.status == "finished":
             if e.speed is None:  # a programming error, not a data error: 500 and a stack trace
                 raise ValueError(f"finished entry {e.ring!r} has no speed")
-            finished.append((e.speed, e.ring))
-    finished.sort(key=lambda item: (-item[0], item[1]))
+            finished.append((e, e.speed))
+    finished.sort(key=lambda item: (-item[1], item[0].ring))
+    return finished
+
+
+def to_protocol(outcome: RaceOutcome) -> str:
     return render_json(
-        [{"ring": ring, "speed_m_per_min": Token(speed_token(speed))} for speed, ring in finished]
+        [
+            {"ring": e.ring, "speed_m_per_min": Token(speed_token(speed))}
+            for e, speed in ranked(outcome)
+        ]
     )
