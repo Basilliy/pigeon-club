@@ -24,3 +24,9 @@ class Known:
 @dataclass(frozen=True)
 class Unknown:
     reason: str  # no_check_in_segment | time_out_of_range
+
+
+@dataclass(frozen=True)
+class RingReplacement:
+    old_ring: str
+    new_ring: str
