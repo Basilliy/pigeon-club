@@ -2,6 +2,7 @@
 
 import json
 import threading
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
@@ -279,6 +280,28 @@ def test_t7_19_metres_are_kept_as_written(base: str, db: Db) -> None:
     other = RACE_RD.replace(b"100000.1234567", b"100000.123457")
     assert status_of(post(base, other)) == "conflict"
     assert stored() == expected
+
+
+@pytest.mark.timeout(30)
+def test_t7_21_a_huge_distance_is_refused_and_the_app_stays_alive(base: str, db: Db) -> None:
+    """The event of review defect 1: 12 entries and a distance of a million digits."""
+    huge = b"1." + b"7" * 1_000_000
+    data = (
+        b'{"type":"race","race_id":"BIG","release_at":"2026-06-01T06:00:00Z","entries":['
+        + b",".join(b'{"ring":"B-%d","loft_id":"L"}' % n for n in range(12))
+        + b'],"distances_m":{"L":'
+        + huge
+        + b"}}"
+    )
+    assert 1_000_000 < len(data) < 1_048_576
+    start = time.perf_counter()
+    r = post(base, data)
+    assert r.status_code == 400
+    assert r.json() == {"status": "invalid", "reason": "invalid_field:distances_m"}
+    assert time.perf_counter() - start < 5
+    for table in (*TABLES, "event_conflicts"):
+        assert count(db, table) == 0, table
+    assert httpx.get(base + "/healthz").status_code == 200
 
 
 def test_conflict_is_logged(base: str, caplog: pytest.LogCaptureFixture) -> None:

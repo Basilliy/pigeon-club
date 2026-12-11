@@ -13,7 +13,7 @@ from pigeon.core.model import (
     TimerEvent,
 )
 from pigeon.core.moments import FieldError, parse_moment
-from pigeon.core.numbers import NumberToken, integer_text, token_to_int
+from pigeon.core.numbers import MAX_METERS_TOKEN, NumberToken, integer_text, token_to_int
 
 __all__ = ["Invalid", "Normalized", "normalize"]
 
@@ -93,8 +93,10 @@ def _race(obj: dict[str, object], warnings: _Warnings) -> Race:
         raise _Bad("distances_m")
     distances: dict[str, str] = {}
     for loft_id, meters in raw_distances.items():
-        # the metres stay the exact text of the number: any digits, any exponent (M-2, R-8)
+        # the metres stay the exact text of the number: any exponent, at most 100 characters (R-8)
         if _identifier(loft_id) is None or type(meters) is not NumberToken:
+            raise _Bad("distances_m")
+        if len(meters) > MAX_METERS_TOKEN:  # R-8: checked before anything is done with the text
             raise _Bad("distances_m")
         distances[loft_id] = str(meters)
     return Race(race_id, release_at, tuple(entries), distances)

@@ -713,6 +713,21 @@ FAILED tests/core/test_race.py::test_t4_22_b_a_million_digit_distance_is_no_dist
 
 Зелений запуск `./scripts/test.sh`: код 0, ruff `All checks passed!`, mypy `Success: no issues found in 40 source files`, pytest `410 passed, 2 deselected in 60.13s` (407 + 3).
 
+### В4-2. Приймання: запис метрів довший за 100 символів — `invalid_field:distances_m` (Т6.10, Т7.21)
+
+Тести: `tests/ingest/test_normalize.py` (Т6.10), `tests/http/test_events.py` (Т7.21: подія з дефекту ревʼю, 12 записів і число на мільйон цифр, тіло близько 1 000 400 байт).
+
+Червоний запуск (Т6.10: `pytest tests/ingest -k t6_10`; Т7.21: `docker compose --profile test run --rm --build tests pytest tests/http/test_events.py -k t7_21`):
+
+```
+tests/ingest/test_normalize.py:350: AssertionError   (101 символ: Normalized(...) замість Invalid('invalid_field:distances_m'))
+tests/http/test_events.py:299: AssertionError        (assert 200 == 400)
+```
+
+Код: у `_race` після перевірки `NumberToken` — `if len(meters) > MAX_METERS_TOKEN: raise _Bad("distances_m")`.
+
+Зелений запуск `./scripts/test.sh`: код 0, ruff `All checks passed!`, mypy `Success: no issues found in 40 source files`, pytest `412 passed, 2 deselected in 61.91s` (410 + 2).
+
 ## Підсумкова перевірка
 
 Виконано на коміті `58afd86` (код застосунку далі не змінювався; після нього лише цей звіт). Усі запуски з обхідними шляхами середовища (`docs/05-environment.md`).

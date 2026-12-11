@@ -1,6 +1,7 @@
 """Step 6: normalize (T6.1 ... T6.8). Times are checked through the `clock` of an `arrival`."""
 
 import json
+import time
 from typing import Any
 
 import pytest
@@ -332,3 +333,21 @@ def test_extra_fields_are_ignored_and_raw_is_kept_as_is() -> None:
     result = accepted(text.encode())
     assert result.event == RingReplacement("A", "B")
     assert result.raw == text
+
+
+@pytest.mark.timeout(5)
+def test_t6_10_the_metres_text_is_at_most_100_characters() -> None:
+    def race(token: str) -> bytes:
+        return (
+            '{"type":"race","race_id":"R1","release_at":"2026-06-01T06:00:00Z",'
+            f'"entries":[],"distances_m":{{"L1":{token}}}}}'
+        ).encode()
+
+    at_limit = "1." + "7" * 98  # 100 characters
+    result = accepted(race(at_limit))
+    assert isinstance(result.event, Race)
+    assert result.event.distances["L1"] == at_limit
+    assert normalize(race(at_limit + "7")) == Invalid("invalid_field:distances_m")  # 101
+    start = time.perf_counter()
+    assert normalize(race("1." + "7" * 1_000_000)) == Invalid("invalid_field:distances_m")
+    assert time.perf_counter() - start < 1
