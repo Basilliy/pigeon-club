@@ -5,14 +5,8 @@ from collections.abc import Callable
 
 import httpx
 
-from pigeon.storage import PostgresStorage, Storage, StorageUnavailable
-
-
-class DownStorage:
-    """Storage that reports 'unavailable' for every call."""
-
-    def ping(self) -> None:
-        raise StorageUnavailable
+from pigeon.storage import PostgresStorage, Storage
+from tests.fakes import DownStorage
 
 
 def test_healthz_ok(serve: Callable[[Storage], str], pg_storage: PostgresStorage) -> None:  # T1.1

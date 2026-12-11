@@ -7,29 +7,15 @@ import httpx
 import pytest
 
 from pigeon.storage import LoopGuard, Storage, StorageCalledOnEventLoop
+from tests.fakes import SpyStorage
 
-# (method, path, expected status). A step that adds a storage route adds its line here first.
-REQUESTS = [
-    ("GET", "/healthz", 200),
+# (method, path, body, expected status). A step that adds a storage route adds its line here first.
+CHECK_EVENT = b'{"type":"ring_replaced","old_ring":"CHK-A","new_ring":"CHK-B"}'
+REQUESTS: list[tuple[str, str, bytes | None, int]] = [
+    ("GET", "/healthz", None, 200),
+    ("POST", "/events", CHECK_EVENT, 200),  # T7.20
+    ("GET", "/api/v1/conflicts", None, 200),  # T7.20
 ]
-
-
-def _on_event_loop() -> bool:
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return False
-    return True
-
-
-class SpyStorage:
-    """Successful storage that records, per call, whether the calling thread runs an event loop."""
-
-    def __init__(self) -> None:
-        self.calls: list[tuple[str, bool]] = []
-
-    def ping(self) -> None:
-        self.calls.append(("ping", _on_event_loop()))
 
 
 def test_loop_guard_forbids_event_loop() -> None:  # T1.5
@@ -46,12 +32,12 @@ def test_loop_guard_forbids_event_loop() -> None:  # T1.5
     assert inner.calls == [("ping", False)]
 
 
-@pytest.mark.parametrize(("method", "path", "status"), REQUESTS)
+@pytest.mark.parametrize(("method", "path", "body", "status"), REQUESTS)
 def test_routes_call_storage_off_event_loop(
-    serve: Callable[[Storage], str], method: str, path: str, status: int
-) -> None:  # T1.6 (T7.20, T8.13, T13.10 extend REQUESTS)
+    serve: Callable[[Storage], str], method: str, path: str, body: bytes | None, status: int
+) -> None:  # T1.6, T7.20 (T8.13, T13.10 extend REQUESTS)
     spy = SpyStorage()
-    r = httpx.request(method, serve(spy) + path)
+    r = httpx.request(method, serve(spy) + path, content=body)
     assert r.status_code == status
     assert spy.calls, "the route did not call storage"
     assert not any(on_loop for _, on_loop in spy.calls), spy.calls

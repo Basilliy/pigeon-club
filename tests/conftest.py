@@ -6,11 +6,24 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 
+import psycopg
 import pytest
 import uvicorn
+from psycopg.conninfo import conninfo_to_dict
 
-from pigeon.storage import PostgresStorage, Storage, open_pool
+from pigeon.storage import PostgresStorage, Storage, apply_schema, open_pool
 from pigeon.web import create_app
+
+TABLES = "races, race_entries, race_distances, timer_events, ring_replacements, event_conflicts"
+
+
+def clean_tables(url: str) -> None:
+    """Empties every table (plan R-12). Refuses to touch any database but `test-db`."""
+    if conninfo_to_dict(url).get("host") != "test-db":
+        raise RuntimeError("refusing_to_clean_non_test_db")
+    with psycopg.connect(url) as conn:
+        apply_schema(conn)
+        conn.execute(f"TRUNCATE {TABLES} RESTART IDENTITY".encode())
 
 
 @pytest.fixture
@@ -41,9 +54,18 @@ def serve() -> Iterator[Callable[[Storage], str]]:
 
 @pytest.fixture
 def pg_storage() -> Iterator[PostgresStorage]:
-    """Real storage on test-db."""
-    pool = open_pool(os.environ["TEST_DATABASE_URL"])
+    """Real storage on test-db; every table is empty before the test (R-12)."""
+    url = os.environ["TEST_DATABASE_URL"]
+    clean_tables(url)
+    pool = open_pool(url)
     try:
         yield PostgresStorage(pool)
     finally:
         pool.close()
+
+
+@pytest.fixture
+def db(pg_storage: PostgresStorage) -> Iterator[psycopg.Connection[tuple[object, ...]]]:
+    """A plain connection to test-db to look at the tables behind the storage."""
+    with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as conn:
+        yield conn

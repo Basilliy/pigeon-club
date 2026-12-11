@@ -10,7 +10,16 @@ curl -fsS http://localhost:8080/healthz    # {"status":"ok"}
 docker compose down
 ```
 
-Потрібні лише Docker і `docker compose`. Порт на машині змінює змінна `APP_PORT` (за замовчуванням 8080). Зараз працюють `db` (PostgreSQL) і `app`; решта сервісів зʼявиться в наступних кроках плану (`docs/02-plan.md`).
+Події таймерів приймає `POST /events` (одна подія JSON у тілі, `Content-Type` не важливий):
+
+```sh
+curl -s -X POST http://localhost:8080/events \
+  -d '{"type":"ring_replaced","old_ring":"A-1","new_ring":"A-2"}'    # {"status":"accepted"}
+```
+
+Повтор тієї самої події дає `{"status":"duplicate"}`. Подія з уже зайнятим ключем, але іншим вмістом дає `{"status":"conflict"}`: чинною лишається перша, а відхилену видно в `GET /api/v1/conflicts`. Тіло, яке не можна розібрати, дає 400 з кодом причини, база недоступна — 503.
+
+Потрібні лише Docker і `docker compose`. Порт на машині змінює змінна `APP_PORT` (за замовчуванням 8080). Зараз працюють `db` (PostgreSQL) і `app` (`/healthz`, `POST /events`, `GET /api/v1/conflicts`); решта сервісів зʼявиться в наступних кроках плану (`docs/02-plan.md`).
 
 ## Тести
 

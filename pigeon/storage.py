@@ -1,11 +1,23 @@
 """Storage of events. Synchronous: runs only in worker threads, never on the event loop."""
 
 import asyncio
+import enum
+import hashlib
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
 import psycopg
 import psycopg_pool
+
+from pigeon.core.model import (
+    Entry,
+    Normalized,
+    Race,
+    RingReplacement,
+    TimerEvent,
+    content_of,
+)
 
 _SCHEMA_LOCK = 7243001  # arbitrary constant: the same in every process
 
@@ -18,8 +30,26 @@ class StorageCalledOnEventLoop(Exception):
     """A storage method was called on the event loop thread (a violation of plan R-14)."""
 
 
+class AppendResult(enum.Enum):
+    ACCEPTED = "accepted"
+    DUPLICATE = "duplicate"
+    CONFLICT = "conflict"
+
+
+@dataclass(frozen=True)
+class ConflictRow:
+    """A rejected event whose key was taken by an event with other content (A-12)."""
+
+    received_at: str  # UTC, ISO 8601 with microseconds
+    kind: str  # race | timer_event
+    key: str
+    raw: str
+
+
 class Storage(Protocol):
     def ping(self) -> None: ...
+    def append(self, event: Normalized) -> AppendResult: ...
+    def list_conflicts(self) -> list[ConflictRow]: ...
 
 
 def open_pool(url: str) -> psycopg_pool.ConnectionPool[Any]:
@@ -49,6 +79,9 @@ def apply_schema(conn: psycopg.Connection[Any]) -> None:
         conn.execute(sql.encode())  # bytes: the file is not a literal, so it is not a LiteralString
 
 
+Conn = psycopg.Connection[Any]
+
+
 class PostgresStorage:
     def __init__(self, pool: psycopg_pool.ConnectionPool[Any]) -> None:
         self._pool = pool
@@ -60,6 +93,116 @@ class PostgresStorage:
         except (psycopg.OperationalError, psycopg_pool.PoolTimeout) as e:
             raise StorageUnavailable from e
 
+    def append(self, event: Normalized) -> AppendResult:
+        """Adds the event, or tells that its key is taken (A-12: the first event stands).
+
+        Atomic on the unique key of the database: INSERT ... ON CONFLICT DO NOTHING says at once
+        whether the row is new. A repeat that arrives while the first one is still being written
+        waits for its COMMIT, then reads the finished row. READ COMMITTED is enough for that.
+        """
+        try:
+            with self._pool.connection() as conn, conn.transaction():
+                match event.event:
+                    case Race() as race:
+                        return _append_race(conn, race, event.raw)
+                    case TimerEvent() as timer:
+                        return _append_timer_event(conn, timer, event.raw)
+                    case RingReplacement() as replacement:
+                        return _append_replacement(conn, replacement, event.raw)
+        except (psycopg.OperationalError, psycopg_pool.PoolTimeout) as e:
+            raise StorageUnavailable from e
+
+    def list_conflicts(self) -> list[ConflictRow]:
+        try:
+            with self._pool.connection() as conn:
+                rows = conn.execute(
+                    "SELECT to_char(received_at AT TIME ZONE 'UTC',"
+                    " 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), kind, key_text, raw"
+                    " FROM event_conflicts ORDER BY id"
+                ).fetchall()
+        except (psycopg.OperationalError, psycopg_pool.PoolTimeout) as e:
+            raise StorageUnavailable from e
+        return [ConflictRow(*row) for row in rows]
+
+
+def _record_conflict(conn: Conn, kind: str, key: str, raw: str) -> AppendResult:
+    sha = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    conn.execute(
+        "INSERT INTO event_conflicts (kind, key_text, raw, raw_sha256) VALUES (%s, %s, %s, %s)"
+        " ON CONFLICT (kind, key_text, raw_sha256) DO NOTHING",
+        (kind, key, raw, sha),
+    )
+    return AppendResult.CONFLICT
+
+
+def _append_race(conn: Conn, race: Race, raw: str) -> AppendResult:
+    inserted = conn.execute(
+        "INSERT INTO races (race_id, release_at, raw) VALUES (%s, %s, %s)"
+        " ON CONFLICT (race_id) DO NOTHING RETURNING race_id",
+        (race.race_id, race.release_at, raw),
+    ).fetchone()
+    if inserted is not None:
+        with conn.cursor() as cur:
+            cur.executemany(
+                "INSERT INTO race_entries (race_id, position, ring, loft_id)"
+                " VALUES (%s, %s, %s, %s)",
+                [(race.race_id, i, e.ring, e.loft_id) for i, e in enumerate(race.entries)],
+            )
+            cur.executemany(
+                "INSERT INTO race_distances (race_id, loft_id, meters) VALUES (%s, %s, %s)",
+                [(race.race_id, loft, meters) for loft, meters in race.distances.items()],
+            )
+        return AppendResult.ACCEPTED
+    row = conn.execute(
+        "SELECT release_at FROM races WHERE race_id = %s", (race.race_id,)
+    ).fetchone()
+    assert row is not None  # rows are never deleted (invariant 7)
+    release_at: int = row[0]
+    entries = conn.execute(
+        "SELECT ring, loft_id FROM race_entries WHERE race_id = %s ORDER BY position",
+        (race.race_id,),
+    ).fetchall()
+    distances = conn.execute(
+        "SELECT loft_id, meters FROM race_distances WHERE race_id = %s", (race.race_id,)
+    ).fetchall()
+    stored = Race(
+        race.race_id, release_at, tuple(Entry(r, ln) for r, ln in entries), dict(distances)
+    )
+    if content_of(stored) == content_of(race):
+        return AppendResult.DUPLICATE
+    return _record_conflict(conn, "race", race.race_id, raw)
+
+
+def _append_timer_event(conn: Conn, e: TimerEvent, raw: str) -> AppendResult:
+    inserted = conn.execute(
+        "INSERT INTO timer_events (timer_id, seq, type, clock, true_time, race_id, ring, raw)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
+        " ON CONFLICT (timer_id, seq) DO NOTHING RETURNING timer_id",
+        (e.timer_id, e.seq, e.type, e.clock, e.true_time, e.race_id, e.ring, raw),
+    ).fetchone()
+    if inserted is not None:
+        return AppendResult.ACCEPTED
+    row = conn.execute(
+        "SELECT type, clock, true_time, race_id, ring FROM timer_events"
+        " WHERE timer_id = %s AND seq = %s",
+        (e.timer_id, e.seq),
+    ).fetchone()
+    assert row is not None  # rows are never deleted (invariant 7)
+    stored = TimerEvent(e.timer_id, e.seq, *row)
+    if content_of(stored) == content_of(e):
+        return AppendResult.DUPLICATE
+    return _record_conflict(conn, "timer_event", f"{e.timer_id}#{e.seq}", raw)
+
+
+def _append_replacement(conn: Conn, r: RingReplacement, raw: str) -> AppendResult:
+    inserted = conn.execute(
+        "INSERT INTO ring_replacements (old_ring, new_ring, raw) VALUES (%s, %s, %s)"
+        " ON CONFLICT (old_ring, new_ring) DO NOTHING RETURNING old_ring",
+        (r.old_ring, r.new_ring, raw),
+    ).fetchone()
+    # the key is the whole content, so a taken key is always a repeat
+    return AppendResult.ACCEPTED if inserted is not None else AppendResult.DUPLICATE
+
 
 class LoopGuard:
     """Wraps a storage and forbids calling it on the event loop thread."""
@@ -70,6 +213,14 @@ class LoopGuard:
     def ping(self) -> None:
         _forbid_event_loop("ping")
         self._inner.ping()
+
+    def append(self, event: Normalized) -> AppendResult:
+        _forbid_event_loop("append")
+        return self._inner.append(event)
+
+    def list_conflicts(self) -> list[ConflictRow]:
+        _forbid_event_loop("list_conflicts")
+        return self._inner.list_conflicts()
 
 
 def _forbid_event_loop(method: str) -> None:

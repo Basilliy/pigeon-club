@@ -4,7 +4,7 @@ from fractions import Fraction
 
 import pytest
 
-from pigeon.core.numbers import integer_text, meters_value, token_to_int
+from pigeon.core.numbers import integer_text, meters_value, number_key, token_to_int
 
 
 @pytest.mark.parametrize(
@@ -77,3 +77,39 @@ def test_token_to_int_r6(token: str, value: int | None) -> None:
 )
 def test_integer_text_r5(token: str, text: str | None) -> None:
     assert integer_text(token) == text
+
+
+@pytest.mark.timeout(5)
+@pytest.mark.parametrize(
+    "group",
+    [
+        ["100000", "100000.0", "1e5", "1E+5", "1.0e5", "0.1e6", "10e4", "1000e2", "100000.000"],
+        ["0", "0.0", "-0", "-0.0", "0e5", "0e-999999999", "0.000"],
+        ["1e400", "10e399", "1.0e+400", "0.1e401"],
+        ["1e999999999", "10e999999998", "0.1e1000000000"],
+        ["1e" + "9" * 6000, "10e" + "9" * 5999 + "8"],
+        ["0.1234567890123456789012345678901234567890",
+         "1234567890123456789012345678901234567890e-40"],
+        ["-5", "-5.0", "-50e-1"],
+    ],
+)  # fmt: skip
+def test_number_key_equal_by_value(group: list[str]) -> None:
+    assert len({number_key(t) for t in group}) == 1
+
+
+@pytest.mark.timeout(5)
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ("100000.1234567", "100000.123457"),
+        ("1e5", "1e6"),
+        ("5", "-5"),
+        ("0", "1e-999999999"),
+        ("1e999999999", "1e999999998"),
+        ("1e" + "9" * 6000, "1e" + "9" * 5999 + "8"),
+        ("1.5", "15"),
+        ("0.001", "0.01"),
+    ],
+)
+def test_number_key_different_values(a: str, b: str) -> None:
+    assert number_key(a) != number_key(b)

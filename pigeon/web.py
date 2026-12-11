@@ -26,6 +26,15 @@ def create_app(storage: Storage) -> Starlette:
         r = await run_in_threadpool(service.health, guarded)
         return _json(r.body, r.status)
 
+    async def post_events(request: Request) -> Response:
+        body = await request.body()  # bytes, whatever the Content-Type says
+        r = await run_in_threadpool(service.ingest_event, guarded, body)
+        return _json(r.body, r.status)
+
+    async def api_conflicts(request: Request) -> Response:
+        r = await run_in_threadpool(service.conflicts, guarded)
+        return _json(r.body, r.status)
+
     async def not_found_or_wrong_method(request: Request, exc: Exception) -> Response:
         assert isinstance(exc, HTTPException)
         if exc.status_code == 405:
@@ -41,7 +50,11 @@ def create_app(storage: Storage) -> Starlette:
         return _json('{"status":"error"}', 500)
 
     return Starlette(
-        routes=[Route("/healthz", healthz, methods=["GET"])],
+        routes=[
+            Route("/healthz", healthz, methods=["GET"]),
+            Route("/events", post_events, methods=["POST"]),
+            Route("/api/v1/conflicts", api_conflicts, methods=["GET"]),
+        ],
         exception_handlers={
             404: not_found_or_wrong_method,
             405: not_found_or_wrong_method,

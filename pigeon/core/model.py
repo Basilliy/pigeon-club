@@ -4,6 +4,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from fractions import Fraction
 
+from pigeon.core.numbers import number_key
+
 
 @dataclass(frozen=True)
 class TimerEvent:
@@ -103,3 +105,22 @@ class Invalid:
     """A body that cannot be accepted; `reason` is the code of the 400 response (R-9)."""
 
     reason: str
+
+
+def content_of(event: Race | TimerEvent | RingReplacement) -> tuple[object, ...]:
+    """The content of an event as plan R-11 defines it: what a repeat must equal.
+
+    The key of the event is not in it. The metres compare by value and the order of the
+    entries counts; the order of the keys of `distances` does not.
+    """
+    match event:
+        case Race():
+            return (
+                event.release_at,
+                tuple((e.ring, e.loft_id) for e in event.entries),
+                tuple(sorted((loft, number_key(m)) for loft, m in event.distances.items())),
+            )
+        case TimerEvent():
+            return (event.type, event.clock, event.true_time, event.race_id, event.ring)
+        case RingReplacement():
+            return ()  # the key is the whole content: a conflict cannot happen

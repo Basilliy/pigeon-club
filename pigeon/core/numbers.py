@@ -1,7 +1,7 @@
 """Exact handling of the metres text (the JSON number token as it came in the event)."""
 
 import re
-from decimal import Decimal
+from decimal import MAX_EMAX, Decimal, localcontext
 from fractions import Fraction
 
 # JSON number grammar; groups: sign, integer part, fraction digits, exponent.
@@ -81,3 +81,26 @@ def token_to_int(token: str, lo: int, hi: int) -> int | None:
         return None
     value = int(stripped) * 10**scale * (-1 if sign else 1)
     return value if lo <= value <= hi else None
+
+
+def number_key(token: str) -> tuple[int, str, str]:
+    """What makes two JSON numbers equal by value (R-11): sign, significant digits, order.
+
+    `1e5`, `100000` and `100000.0` have one key; `100000.1234567` and `100000.123457` do not.
+    The order is a decimal text and is computed with Decimal, so an exponent of any length
+    works: `int()` would fail on one with more than 4300 digits.
+    """
+    match = _NUMBER.fullmatch(token)
+    if match is None:
+        raise ValueError(f"not a JSON number: {token[:40]!r}")  # tokens come from `normalize`
+    sign, whole, fraction, exponent_text = match.groups()
+    digits = whole + (fraction or "")
+    significant = digits.lstrip("0")
+    if not significant:
+        return (0, "", "0")  # zero, of any sign and any spelling
+    leading_zeros = len(digits) - len(significant)
+    with localcontext() as context:
+        context.prec = len(exponent_text or "") + len(str(len(digits))) + 5  # the sum stays exact
+        context.Emax = MAX_EMAX
+        order = Decimal(exponent_text or "0") + (len(whole) - leading_zeros - 1)
+    return (-1 if sign else 1, significant.rstrip("0"), format(order, "f"))
