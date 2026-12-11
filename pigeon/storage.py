@@ -14,6 +14,7 @@ from pigeon.core.model import (
     Entry,
     Normalized,
     Race,
+    RaceContext,
     RingReplacement,
     TimerEvent,
     content_of,
@@ -49,6 +50,7 @@ class ConflictRow:
 class Storage(Protocol):
     def ping(self) -> None: ...
     def append(self, event: Normalized) -> AppendResult: ...
+    def load_race_context(self, race_id: str) -> RaceContext | None: ...
     def list_conflicts(self) -> list[ConflictRow]: ...
 
 
@@ -111,6 +113,53 @@ class PostgresStorage:
                         return _append_replacement(conn, replacement, event.raw)
         except (psycopg.OperationalError, psycopg_pool.PoolTimeout) as e:
             raise StorageUnavailable from e
+
+    def load_race_context(self, race_id: str) -> RaceContext | None:
+        """Everything `compute_race` needs for one race, from one snapshot; None: no such race.
+
+        Reads the race with its entries (by `position`) and distances, the arrivals of this
+        race, the clock events (`power_on`, `clock_check`) of the timers that have such an
+        arrival (they carry no `race_id`), and all ring replacements (plan, step 8; ADR-4).
+        """
+        try:
+            with self._pool.connection() as conn, conn.transaction():
+                # first statement of the transaction; it ends with the transaction, so the
+                # connection goes back to the pool in its default state
+                conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                head = conn.execute(
+                    "SELECT release_at FROM races WHERE race_id = %s", (race_id,)
+                ).fetchone()
+                if head is None:
+                    return None
+                entries = conn.execute(
+                    "SELECT ring, loft_id FROM race_entries WHERE race_id = %s ORDER BY position",
+                    (race_id,),
+                ).fetchall()
+                distances = conn.execute(
+                    "SELECT loft_id, meters FROM race_distances WHERE race_id = %s", (race_id,)
+                ).fetchall()
+                events = conn.execute(
+                    "SELECT timer_id, seq, type, clock, true_time, race_id, ring FROM timer_events"
+                    " WHERE (type = 'arrival' AND race_id = %(race)s)"
+                    " OR (type IN ('power_on', 'clock_check') AND timer_id IN"
+                    "   (SELECT timer_id FROM timer_events"
+                    "    WHERE type = 'arrival' AND race_id = %(race)s))"
+                    " ORDER BY timer_id, seq",
+                    {"race": race_id},
+                ).fetchall()
+                replacements = conn.execute(
+                    "SELECT old_ring, new_ring FROM ring_replacements ORDER BY old_ring, new_ring"
+                ).fetchall()
+        except (psycopg.OperationalError, psycopg_pool.PoolTimeout) as e:
+            raise StorageUnavailable from e
+        race = Race(
+            race_id, head[0], tuple(Entry(r, ln) for r, ln in entries), dict(distances)
+        )
+        return RaceContext(
+            race,
+            tuple(TimerEvent(*row) for row in events),
+            tuple(RingReplacement(*row) for row in replacements),
+        )
 
     def list_conflicts(self) -> list[ConflictRow]:
         try:
@@ -217,6 +266,10 @@ class LoopGuard:
     def append(self, event: Normalized) -> AppendResult:
         _forbid_event_loop("append")
         return self._inner.append(event)
+
+    def load_race_context(self, race_id: str) -> RaceContext | None:
+        _forbid_event_loop("load_race_context")
+        return self._inner.load_race_context(race_id)
 
     def list_conflicts(self) -> list[ConflictRow]:
         _forbid_event_loop("list_conflicts")

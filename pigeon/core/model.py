@@ -82,6 +82,15 @@ class RaceOutcome:
 
 
 @dataclass(frozen=True)
+class RaceContext:
+    """What `compute_race` needs for one race: the three arguments, packed by the storage."""
+
+    race: Race
+    timer_events: tuple[TimerEvent, ...]
+    replacements: tuple[RingReplacement, ...]
+
+
+@dataclass(frozen=True)
 class Normalized:
     """An accepted event: its normalized form, the raw body text and the warnings (R-10)."""
 

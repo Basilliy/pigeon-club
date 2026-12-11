@@ -1,6 +1,6 @@
 STATUS: PARTIAL
 
-Виконано кроки 1 … 7 із 14. Наступний крок: крок 8 (`GET /races/{race_id}/results`). Зупинено на межі кроку за правилом «кілька запусків».
+Виконано кроки 1 … 8 із 14. Наступний крок: крок 9 (наскрізний тест на сценарії аналітика). Зупинено на межі кроку за правилом «кілька запусків».
 
 ## Змінені файли
 
@@ -37,6 +37,10 @@ STATUS: PARTIAL
 | `tests/fakes.py`, `tests/conftest.py` | (крок 7) підставні сховища (`DownStorage`, `BrokenStorage`, `SpyStorage`) в одному місці; `pg_storage` створює схему й очищає таблиці (`refusing_to_clean_non_test_db`); фікстура `db` |
 | `tests/http/test_event_loop_guard.py`, `tests/http/test_healthz.py` | (крок 7) Т7.20: у `REQUESTS` додано `POST /events` і `GET /api/v1/conflicts`; шпигун і `DownStorage` винесено в `tests/fakes.py` |
 | `tests/core/test_numbers.py`, `tests/core/test_model.py` | (крок 7) `number_key`, `content_of` |
+| `pigeon/core/model.py`, `pigeon/storage.py` | (крок 8) тип `RaceContext`; `Storage.load_race_context`, `PostgresStorage.load_race_context` (одна транзакція `REPEATABLE READ READ ONLY`), `LoopGuard` для нього |
+| `pigeon/service.py`, `pigeon/web.py` | (крок 8) `race_results`; маршрут `GET /races/{race_id}/results` тонким `async def` |
+| `tests/http/test_results.py` | (крок 8) Т8.1 … Т8.12 і додаткові: вся Ф-А через HTTP, `race_id` зі скісною рискою, один знімок читання |
+| `tests/http/test_event_loop_guard.py`, `tests/fakes.py` | (крок 8) Т8.13: у `REQUESTS` додано п'яте поле (очікуваний текст) і запит `GET /races/R1/results`; у підставних сховищах — `load_race_context` |
 | `README.md`, `docs/MISSING.md` | запуск і тести; перелік кроків 2 … 14 як незроблених (Р-13) |
 
 ## Кроки
@@ -343,14 +347,69 @@ tests/http/test_events.py ..........................
 
 Хеш коміту: `af58d4b` (`Step 7: event storage and POST /events`). Звіт і хеш записано окремим комітом після нього.
 
+### Крок 8. `GET /races/{race_id}/results` — виконано
+
+Команда червоного запуску: `docker compose --profile test run --rm --build tests pytest tests/http`. Тести написано до коду.
+
+**Підготовка червоного стану.** Додано лише те, без чого тести імпортуються: тип `RaceContext`, метод `load_race_context` у протоколі `Storage`, `LoopGuard` і підставних сховищах (у `PostgresStorage` він кидає `NotImplementedError`). Маршруту немає. Запит `GET /races/R1/results` додано в `REQUESTS` до написання маршруту (Р-14, Т8.13), разом із перевіркою тіла відповіді: без неї 404 «немає маршруту» і 404 «немає перегонів» не відрізнити за кодом.
+
+**Червоний запуск** (`tests/http`):
+
+```
+AssertionError: {"error":"not_found"} / assert 404 == 200      (Т8.1, Т8.3 … Т8.8, Т8.10 … Т8.12, вся Ф-А, скісна риска)
+assert '{"error":"not_found"}' == '{"error":"race_not_found"}'  (Т8.2, Т8.13: тіло не те, жодного запису шпигуна)
+assert 404 == 503 / 404 == 500                                  (Т8.9)
+========================= 16 failed, 34 passed in 16.66s =========================
+```
+
+Тест додаткового знімка (`test_the_context_is_one_snapshot…`) у цьому запуску ще не існував: його написано разом із кодом (див. мутацію 1 нижче).
+
+**Зелений запуск** (`./scripts/test.sh`, код виходу 0):
+
+```
+All checks passed!
+Success: no issues found in 29 source files
+tests/http/test_event_loop_guard.py .....
+tests/http/test_results.py ................
+============================= 313 passed in 18.06s =============================
+```
+
+Перевірка тестів на зміст (мутації по одній; файли відновлено й порівняно за `diff`):
+
+| Мутація | Червоні тести |
+|---|---|
+| прибрано `SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY` | `test_the_context_is_one_snapshot…` (запис, що закомічено посеред читання, потрапляє в контекст) |
+| події годинника вибираються за `race_id` (а не за таймерами заходів) | Т8.5, Т8.10, вся Ф-А |
+| заміни кілець не читаються | вся Ф-А (`UA-26-0008`) |
+| обробник викликає сервіс без `run_in_threadpool` | Т8.13 і 15 із 16 тестів `test_results.py` (500) |
+
+Т8.13 у червоному стані падає на тілі, у зеленому бачить запис шпигуна `("load_race_context", False)`.
+
+Тести кроку: Т8.1 … Т8.12 (Т8.6 — два запуски: `R 1` і кирилична `Р-1`), Т8.13 (рядок у `REQUESTS`) і додаткові: уся Ф-А через HTTP (очікуване `expected` Додатка А для `R1`, `R2`, `R3`), `race_id` зі скісною рискою (`2026/6`), один знімок читання разом із поверненням зʼєднання в пул у стані `read committed`. Т8.4: захід до `race` дає 404, після `race` — відповідь. Т8.9 перевіряє, що ні 503, ні 500 не мають тіла-масиву.
+
+Перевірка кроку з плану (пункт 7), виконано вручну на піднятому compose (середовище з розділу «Що не перевірено» нижче):
+
+| Перевірка | Результат |
+|---|---|
+| `./scripts/test.sh` | код 0 |
+| `docker compose up -d --build --wait` | код 0; `db` і `app` `(healthy)` |
+| `curl -s -o /dev/null -w '%{http_code}' …/races/NOPE/results` | `404`, тіло `{"error":"race_not_found"}` |
+| вся Ф-А через `curl -X POST` по рядку, потім `GET /races/R1/results` | 200, `application/json`, дев'ять результатів у порядку `expected` Додатка А (`UA-26-0009` 1953.13 … `UA-26-0006` 720.00); `R2` → `[{"ring":"UA-26-0020","speed_m_per_min":1000.00}]` |
+| `GET /races/R%201/results` | 404 `race_not_found` (такого `race_id` не надсилали) |
+| `docker compose stop db`, `GET /races/R1/results` | `{"status":"unavailable"} 503` |
+| `docker compose start db`, `GET /races/R3/results` | 200 `[{"ring":"UA-26-0030","speed_m_per_min":720.00}]`, `app` не перезапускався |
+| `docker compose down -v` | код 0 |
+
+Хеш коміту: див. нижче (записано окремим комітом після кроку).
+
 ## Підсумкова перевірка
 
-Виконано кроки 1 … 7 із 14; повної підсумкової перевірки (`check-persistence.sh`, симулятор, повторний `up` після `down`) ще немає: їх вводять кроки 10 і 11. Зараз:
+Виконано кроки 1 … 8 із 14; повної підсумкової перевірки (`check-persistence.sh`, симулятор, повторний `up` після `down`) ще немає: їх вводять кроки 10 і 11. Зараз:
 
-- `./scripts/test.sh` → код 0; ruff `All checks passed!`; mypy `Success: no issues found in 24 source files`; pytest `296 passed` (після кроку 7).
+- `./scripts/test.sh` → код 0; ruff `All checks passed!`; mypy `Success: no issues found in 29 source files`; pytest `313 passed` (після кроку 8).
 - `docker compose up -d --wait` → код 0; `down` → код 0 (вивід вище).
 
-Кількість тестів: 296 = 248 після кроку 6 + 48 кроку 7 (26 у `tests/http/test_events.py`, 2 у `test_event_loop_guard.py`, 5 у `tests/core/test_model.py`, 15 у `tests/core/test_numbers.py`). 248 = 108 після кроку 5 + 140 кроку 6 (112 у `tests/ingest/test_normalize.py` і 28 у `tests/core/test_numbers.py`). Розбивка до кроку 5: (Т1.1 … Т1.6; Т2.1 … Т2.19 з доповненнями — 23 тести; Т3.1 … Т3.8 з доповненнями — 11 тестів; Т4.1 … Т4.21 з доповненнями — 25 тестів і 22 тести `meters_value`; Т5.1 … Т5.8 з доповненнями — 21 тест).
+Кількість тестів: 313 = 296 після кроку 7 + 17 кроку 8 (16 у `tests/http/test_results.py`, один новий запис у `REQUESTS` тесту-сторожа). 296 = 248 після кроку 6 + 48 кроку 7 (26 у `tests/http/test_events.py`, 2 у `test_event_loop_guard.py`, 5 у `tests/core/test_model.py`, 15 у `tests/core/test_numbers.py`). 248 = 108 після кроку 5 + 140 кроку 6 (112 у `tests/ingest/test_normalize.py` і 28 у `tests/core/test_numbers.py`). Розбивка до кроку 5: (Т1.1 … Т1.6; Т2.1 … Т2.19 з доповненнями — 23 тести; Т3.1 … Т3.8 з доповненнями — 11 тестів; Т4.1 … Т4.21 з доповненнями — 25 тестів і 22 тести `meters_value`; Т5.1 … Т5.8 з доповненнями — 21 тест).
 
 ## Що не перевірено і чому
 
@@ -363,6 +422,8 @@ tests/http/test_events.py ..........................
 
 ## Відступи від плану і специфікацій
 
+0. **Маршрут `/races/{race_id:path}/results`** (крок 8). Архітектура, розділ 9.2, пише `/races/{race_id}/results`. Конвертер `path` у Starlette потрібен, щоб `race_id` зі скісною рискою (Р-5: ідентифікатор — будь-який рядок 1–255 символів) не давав 404 «немає маршруту». Для звичайних `race_id` поведінка та сама. Перевіряє `test_a_race_id_with_a_slash`.
+
 1. **Сигнатура `create_app`.** Специфікація (розділ 3, п. 8) каже `create_app(storage)`, архітектура (розділ 9.1) — `create_app(storage, static_dir)`. Документи суперечать, а `static_dir` потрібен лише з кроку 13 (сторінка). Зараз `create_app(storage)`; параметр додасть крок 13.
 2. **Т1.1: червоний стан** — див. вище (404 замість відмови зʼєднання). Поведінки це не змінює.
 3. **`.dockerignore`**: у специфікації його немає. Додано, щоб не передавати в контекст збирання `.git`, `docs`, `scratch`. Поведінки не змінює.
@@ -372,6 +433,9 @@ tests/http/test_events.py ..........................
 7. **Коміт-хеш у звіті** записується окремим комітом після кроку (див. вище): без `--amend` інакше не можна.
 
 ## Спрощення
+
+- `load_race_context` читає всі `ring_replacements` і всі `power_on`/`clock_check` таймерів, що мають захід цих перегонів, без звуження за `seq` (архітектура, розділ 11, п. 2). Межа: історія таймера за кілька сезонів — тисячі рядків, а всіх замін — сотні. Замінити вибіркою замін за класами кілець, якщо їх стане на порядки більше.
+- `GET /races/{race_id}/results` кожен раз рахує наново, кешу немає (за планом). Межа: перегони з сотнями записів; кеш додавати лише після вимірювання (і з урахуванням, що результат залежить від подій інших перегонів — годинника таймерів і замін).
 
 - `append` не обмежує розмір тіла і вставляє записи `race` через `executemany` в одній транзакції. Межа: 20 000 записів перевірено, `statement_timeout` 5 с; замінити (обмежити тіло, вставляти пачками), якщо перегони зростуть на порядок.
 - `number_key` рахує порядок числа через `Decimal` зі своїм контекстом, щоб показник степеня будь-якої довжини не потрапляв під межу 4300 цифр у `int()`. Межа: ключ — кортеж із тексту значущих цифр, тож порівняння метрів із 100 000 цифр лінійне; замінити, якщо метрів буде багато.

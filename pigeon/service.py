@@ -5,6 +5,8 @@ import logging
 import re
 from dataclasses import dataclass
 
+from pigeon.core.protocol import to_protocol
+from pigeon.core.race import compute_race
 from pigeon.ingest import Invalid, normalize
 from pigeon.storage import AppendResult, Storage
 
@@ -53,6 +55,15 @@ def ingest_event(storage: Storage, body: bytes) -> ServiceResponse:
     if normalized.warnings:
         answer["warnings"] = list(normalized.warnings)
     return ServiceResponse(200, _json(answer))
+
+
+def race_results(storage: Storage, race_id: str) -> ServiceResponse:
+    """`GET /races/{race_id}/results`: load, compute, render. Nothing is cached (plan, step 8)."""
+    context = storage.load_race_context(race_id)
+    if context is None:
+        return ServiceResponse(404, '{"error":"race_not_found"}')
+    outcome = compute_race(context.race, context.timer_events, context.replacements)
+    return ServiceResponse(200, to_protocol(outcome))
 
 
 def conflicts(storage: Storage) -> ServiceResponse:

@@ -31,6 +31,10 @@ def create_app(storage: Storage) -> Starlette:
         r = await run_in_threadpool(service.ingest_event, guarded, body)
         return _json(r.body, r.status)
 
+    async def get_results(request: Request) -> Response:
+        r = await run_in_threadpool(service.race_results, guarded, request.path_params["race_id"])
+        return _json(r.body, r.status)
+
     async def api_conflicts(request: Request) -> Response:
         r = await run_in_threadpool(service.conflicts, guarded)
         return _json(r.body, r.status)
@@ -53,6 +57,8 @@ def create_app(storage: Storage) -> Starlette:
         routes=[
             Route("/healthz", healthz, methods=["GET"]),
             Route("/events", post_events, methods=["POST"]),
+            # `:path`, because a race_id is an opaque string and may contain "/" (plan R-5)
+            Route("/races/{race_id:path}/results", get_results, methods=["GET"]),
             Route("/api/v1/conflicts", api_conflicts, methods=["GET"]),
         ],
         exception_handlers={
