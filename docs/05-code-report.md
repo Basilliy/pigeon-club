@@ -686,7 +686,7 @@ check-clean-clone: OK
 
 **Чисел для README немає.** План вимагає в розділі про роботу з агентами два числа (активний час кандидата, час роботи агентів). Їх вносить оркестратор з `docs/worklog.md`; виконавець їх не рахував і фактів про кандидата не стверджував. У README лишено заголовок «Як працювали з AI-агентами» і речення «Див. `docs/worklog.md`.». Розділ «Технології і чому» каже, що стек запропонував агент і його погоджено в суперечці, і нічого не стверджує про щоденний стек кандидата.
 
-Хеші комітів: `1eac9f7` (`Step 14: reviewer documents and clean clone check`), `58afd86` (`Step 14: README example with the analyst scenario`). Звіт і хеш записано окремим комітом після них.
+Хеші комітів: `1eac9f7` (`Step 14: reviewer documents and clean clone check`), `58afd86` (`Step 14: README example with the analyst scenario`). Звіт із підсумковою перевіркою: `7b409ec` (`Step 14: code report, final check, STATUS: DONE`). Цей рядок із хешем записано ще одним комітом.
 
 ## Підсумкова перевірка
 
