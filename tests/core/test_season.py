@@ -1,6 +1,7 @@
 """Step 13: `season_reliability` (T13.1 ... T13.3 and what they rely on). Core only: no database."""
 
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -178,3 +179,20 @@ def test_equal_fractions_are_ordered_by_starts_then_by_ring() -> None:
         ("y-R", 1, 3),
         ("z-R", 1, 3),
     ]
+
+
+def test_t13_12_season_classes_are_built_once() -> None:
+    races = [
+        Race(
+            f"R{n:03d}",
+            day26("06:00:00"),
+            tuple(Entry(f"r{n}-{i}", "LA") for i in range(100)),
+            {"LA": "100000"},
+        )
+        for n in range(100)
+    ]
+    replacements = [RingReplacement(f"x{i}", f"y{i}") for i in range(2000)]
+    start = time.perf_counter()
+    rows = season_reliability(races, [], replacements)
+    assert time.perf_counter() - start < 3
+    assert len(rows) == 10_000

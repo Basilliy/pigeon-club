@@ -8,7 +8,7 @@ from fractions import Fraction
 
 from pigeon.core.model import BirdRow, BirdStart, Race, RingReplacement, TimerEvent
 from pigeon.core.race import compute_race
-from pigeon.core.rings import class_of
+from pigeon.core.rings import RingIndex
 
 _NOT_RECORDED = ("no_arrival", "only_before_release")
 _UNCONFIRMED = ("clock_unknown", "no_distance")
@@ -25,11 +25,12 @@ def season_reliability(
     event_list = list(timer_events)
     replacement_list = list(replacements)
 
+    ring_index = RingIndex(replacement_list)  # one graph for the whole call (V4-4)
     classes: dict[str, frozenset[str]] = {}  # entry ring -> its class
     for race in race_list:
         for entry in race.entries:
             if entry.ring not in classes:
-                classes[entry.ring] = class_of(replacement_list, entry.ring)
+                classes[entry.ring] = ring_index.class_of(entry.ring)
 
     starts_by_class: dict[frozenset[str], list[BirdStart]] = {c: [] for c in classes.values()}
     for race in race_list:

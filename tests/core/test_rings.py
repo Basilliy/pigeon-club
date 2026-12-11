@@ -3,7 +3,7 @@
 import pytest
 
 from pigeon.core.model import RingReplacement
-from pigeon.core.rings import class_of, same_bird
+from pigeon.core.rings import RingIndex, class_of, same_bird
 
 A, B, C = "UA-26-0008", "UA-26-0108", "UA-26-0208"
 CHAIN = [RingReplacement(A, B), RingReplacement(B, C)]
@@ -62,3 +62,12 @@ def test_two_separate_birds_do_not_merge() -> None:
 
 def test_replacements_may_be_a_one_shot_iterator() -> None:
     assert same_bird(iter(CHAIN), A, C)
+
+
+def test_ring_index_remembers_the_class_for_each_of_its_rings() -> None:
+    index = RingIndex(CHAIN)
+    first = index.class_of(A)
+    assert first == frozenset({A, B, C})
+    assert index.class_of(C) is first  # found while walking from A: the same object
+    assert index.class_of("X") == frozenset({"X"})
+    assert index.class_of("X") is index.class_of("X")

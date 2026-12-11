@@ -350,3 +350,13 @@ def test_t4_25_one_distance_is_converted_once_per_race(monkeypatch: pytest.Monke
     monkeypatch.setattr("pigeon.core.race.meters_value", counting)
     assert compute_race(race, events, []) == expected
     assert calls == ["100000"]
+
+
+def test_t4_23_ring_classes_are_built_once() -> None:
+    race = make_race([(f"r{i}", "LA") for i in range(20_000)], LA)
+    replacements = [RingReplacement(f"x{i}", f"y{i}") for i in range(2000)]
+    start = time.perf_counter()
+    outcome = compute_race(race, [], replacements)
+    assert time.perf_counter() - start < 3
+    assert len(outcome.entries) == 20_000
+    assert {e.status for e in outcome.entries} == {"no_arrival"}

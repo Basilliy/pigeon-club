@@ -744,6 +744,22 @@ FAILED tests/core/test_race.py::test_t4_25_one_distance_is_converted_once_per_ra
 
 Зелений запуск `./scripts/test.sh`: код 0, ruff `All checks passed!`, mypy `Success: no issues found in 40 source files`, pytest `413 passed, 2 deselected in 61.58s` (412 + 1).
 
+### В4-4. `RingIndex`: граф замін будується один раз на виклик (Т4.23, Т13.12)
+
+Тести: `tests/core/test_race.py` (Т4.23: 20 000 записів, 2000 замін), `tests/core/test_season.py` (Т13.12: 100 перегонів по 100 записів), `tests/core/test_rings.py` (додатковий: клас запамʼятовується для кожного свого кільця). Т3.1 … Т3.8 і Т4.19 не змінювалися.
+
+Червоний запуск (`pytest tests/core/test_race.py tests/core/test_season.py -k "t4_23 or t13_12"`, без бази):
+
+```
+E   assert (13500.988195391 - 13467.329152251) < 3          (Т4.23: 33,7 с замість 3 с)
+E   Failed: Timeout (>5.0s) from pytest-timeout.            (Т13.12)
+2 failed, 33 deselected in 38.82s
+```
+
+Код: `pigeon/core/rings.py` — клас `RingIndex(replacements)` з `class_of(ring)`; функції `class_of(replacements, ring)` і `same_bird` лишилися з тією самою поведінкою і працюють через нього. `compute_race` створює один `RingIndex` на виклик, `season_reliability` — один на виклик для словника класів.
+
+Зелений запуск: `pytest -k "t4_23 or t13_12" --durations=3` → `2 passed`, Т13.12 0,34 с, Т4.23 0,11 с. `./scripts/test.sh`: код 0, ruff `All checks passed!`, mypy `Success: no issues found in 40 source files`, pytest `416 passed, 2 deselected in 60.77s` (413 + 3).
+
 ## Підсумкова перевірка
 
 Виконано на коміті `58afd86` (код застосунку далі не змінювався; після нього лише цей звіт). Усі запуски з обхідними шляхами середовища (`docs/05-environment.md`).

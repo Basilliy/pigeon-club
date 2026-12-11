@@ -16,7 +16,7 @@ from pigeon.core.model import (
     Unknown,
 )
 from pigeon.core.numbers import meters_value
-from pigeon.core.rings import class_of
+from pigeon.core.rings import RingIndex
 
 _US_PER_MINUTE = 60_000_000
 
@@ -25,7 +25,7 @@ def compute_race(
     race: Race, timer_events: Iterable[TimerEvent], replacements: Iterable[RingReplacement]
 ) -> RaceOutcome:
     events = list(timer_events)
-    replacement_list = list(replacements)
+    ring_index = RingIndex(replacements)  # one graph of replacements per call (V4-4)
     clock_events: defaultdict[str, list[TimerEvent]] = defaultdict(list)
     for e in events:
         if e.type in ("power_on", "clock_check"):
@@ -58,7 +58,7 @@ def compute_race(
         if meters is None:
             results.append(EntryResult(entry.ring, entry.loft_id, "no_distance"))
             continue
-        ring_class = class_of(replacement_list, entry.ring)
+        ring_class = ring_index.class_of(entry.ring)
         # Rule 4: same ring, or a ring that is no entry of this race but is in the same class.
         candidates = [
             a
