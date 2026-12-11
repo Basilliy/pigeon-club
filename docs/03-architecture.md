@@ -28,6 +28,22 @@
 
 **Рішення кандидата.** Читання А для `clock_check` лишається: діаграма 5.1 описує саме його. Позначка сумнівного результату у власному API: поле `doubtful` в `EntryResult` і у відповіді `GET /api/v1/races/{race_id}` уже є; змін не потрібно.
 
+### Спроба 4: правки за ревʼю коду (2026-12-11)
+
+Підстава: вердикт ревʼюера `docs/06-code-review.md` (`VERDICT: FAIL`; блокувальний дефект: подія `race` із числом метрів у близько мільйона цифр зупиняє застосунок під час читання) і рішення планувальника в розділі «Спроба 4: правки за ревʼю коду» `docs/02-plan.md` (завдання В4-1 … В4-11). Рішення ухвалив план; цей документ приведено у відповідність. Незгоди з рішеннями плану немає.
+
+| Що | Де в цьому документі | Завдання плану |
+|---|---|---|
+| `post_events` перевіряє `Content-Length` і читає тіло через `request.stream()` з межею 1 048 576 байт; понад межу — 413 `body_too_large`, тіло не читається в памʼять цілком. Спосіб перевірено запуском на starlette 1.10.0 і uvicorn 0.54.0 (розділ 9.2) | послідовність 4.1; розділ 9.2 (код обробника, вимір, рядок 413 у таблиці) | В4-6 |
+| `MAX_METERS_TOKEN = 100` у `numbers.py`; `meters_value` першим рядком повертає `None` для довшого токена | розділ 9.1; діаграма класів; активність; ERD і коментар схеми 9.4 | В4-1, В4-2 |
+| `meters_value` один раз на `loft_id`; словник «кільце → заходи»; `RingIndex` будує граф замін один раз на виклик | розділ 9.1; послідовність 4.2; діаграма класів; активність | В4-3 … В4-5 |
+| Публічна `is_identifier` в `ingest.py`; `race_results` і `race_detail` дають 404 для `race_id`, який не є ідентифікатором, без звернення до сховища (`%00` давав 500) | розділ 9.1; послідовність 4.2; розділ 9.2 | В4-7 |
+| `races_list` упорядковує за моментом `release_at`, а не за текстом | розділ 9.1 | В4-8 |
+| `format_moment` переїжджає в `moments.py`, як і було в цьому документі | розділ 9.1 (примітка) | В4-9 |
+| Виміряна вартість читання | розділ 11, пункти 1–3 | — |
+
+Змінені діаграми (послідовності 4.1 і 4.2, класи, активність, ERD) знову відтворено `mmdc`: розділ 13.
+
 Вхід: погоджений стек `docs/03-tech-spec.md`; аналіз `docs/01-analysis.md` (розділи 3, 4, 5.5, 6); план `docs/02-plan.md` (кроки 1–14, «Модель даних», Додатки А і Б). Аналіз і план заново не робляться. Імена таблиць, полів, статусів, аномалій і функцій — ті самі, що в плані.
 
 Як читати документ:
@@ -184,7 +200,13 @@ sequenceDiagram
   participant D as PostgreSQL
 
   C->>W: POST /events (одна подія JSON)
-  W->>W: body = await request.body() (байти, без огляду на Content-Type)
+  alt заголовок Content-Length з цифр і більший за MAX_BODY = 1 048 576
+    W-->>C: 413 {"status":"invalid","reason":"body_too_large"}, тіло не читається
+  else
+  W->>W: читати request.stream() частинами, рахувати байти (без огляду на Content-Type)
+  alt прочитано понад MAX_BODY байт
+    W-->>C: 413 body_too_large, читання припинено, рядок журналу event_invalid
+  else тіло до MAX_BODY байт
   W->>X: await run_in_threadpool(ingest_event, storage, body)
   X->>N: normalize(body)
   alt тіло не розбирається
@@ -229,9 +251,11 @@ sequenceDiagram
       end
     end
   end
+  end
+  end
 ```
 
-Діаграма показує повний шлях однієї події і всі відповіді Р-9. Рішення з неї: у циклі подій виконується лише читання тіла і побудова відповіді, усе інше — у робочому потоці (доопрацьовано за дефектом 2); відповідь 2xx іде лише після `COMMIT` (`P-3`, камінь 8.3.1); повтор розпізнає унікальний ключ бази, а не попереднє читання (камінь 8.3.6, Т7.10); порівняння вмісту і запис конфлікту робляться в тій самій транзакції, тож наявний рядок ніколи не змінюється (`A-12`). `StorageUnavailable` перетворюють на 503, а будь-який інший виняток (зокрема `StorageCalledOnEventLoop`) на 500 обробники винятків застосунку.
+Діаграма показує повний шлях однієї події і всі відповіді Р-9. Рішення з неї: тіло довше за 1 048 576 байт не читається в памʼять цілком і дає 413 (спроба 4, ревʼю коду); у циклі подій виконується лише читання тіла і побудова відповіді, усе інше — у робочому потоці (доопрацьовано за дефектом 2); відповідь 2xx іде лише після `COMMIT` (`P-3`, камінь 8.3.1); повтор розпізнає унікальний ключ бази, а не попереднє читання (камінь 8.3.6, Т7.10); порівняння вмісту і запис конфлікту робляться в тій самій транзакції, тож наявний рядок ніколи не змінюється (`A-12`). `StorageUnavailable` перетворюють на 503, а будь-який інший виняток (зокрема `StorageCalledOnEventLoop`) на 500 обробники винятків застосунку.
 
 ### 4.2. Читання результатів `GET /races/{race_id}/results`
 
@@ -245,12 +269,13 @@ sequenceDiagram
   participant D as PostgreSQL
   participant R as core.race.compute_race
   participant T as core.clock.true_time
-  participant G as core.rings.class_of
+  participant G as core.rings.RingIndex
   participant F as core.protocol.to_protocol
 
   C->>W: GET /races/R%201/results
   W->>W: race_id = "R 1" (шлях уже декодовано)
   W->>X: await run_in_threadpool(race_results, storage, "R 1")
+  Note over X: is_identifier(race_id)? Якщо ні (наприклад, U+0000), одразу ServiceResponse(404), сховище не викликається
   X->>S: load_race_context("R 1")
   S->>D: BEGIN, потім SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY
   S->>D: SELECT races WHERE race_id
@@ -267,8 +292,10 @@ sequenceDiagram
     S->>D: COMMIT (зʼєднання повертається в пул у стані read committed)
     S-->>X: RaceContext(race, timer_events, replacements)
     X->>R: compute_race(race, timer_events, replacements)
+    R->>G: RingIndex(replacements), один раз на виклик
+    R->>R: meters_value один раз на loft_id, словник кільце → заходи перегонів
     loop кожен запис entries
-      R->>G: class_of(replacements, ring)
+      R->>G: class_of(ring) (клас запамʼятовується)
       loop кожен кандидат-захід
         R->>T: true_time(події годинника таймера, seq, clock)
         T-->>R: Known(момент, підстава) або Unknown(причина)
@@ -530,16 +557,21 @@ classDiagram
     +conflicts(storage) ServiceResponse
     +health(storage) ServiceResponse
   }
+  class RingIndex {
+    +RingIndex(replacements)
+    +class_of(ring) frozenset~str~
+  }
   class number_functions {
     <<module functions>>
     +number_key(token) tuple
     +token_to_int(token, lo, hi) Optional~int~
+    +MAX_METERS_TOKEN = 100
     +meters_value(token) Optional~Fraction~
   }
   class core_functions {
     <<module functions>>
     +true_time(clock_events, seq, clock) Known | Unknown
-    +class_of(replacements, ring) frozenset~str~
+    +class_of(replacements, ring) frozenset~str~ через RingIndex
     +same_bird(replacements, a, b) bool
     +compute_race(race, timer_events, replacements) RaceOutcome
     +speed_token(Fraction) str
@@ -565,6 +597,7 @@ classDiagram
   service_functions ..> core_functions
   number_functions ..> NumberToken
   core_functions ..> number_functions
+  core_functions ..> RingIndex
   Storage ..> Normalized
   Storage ..> AppendResult
   Storage ..> RaceContext
@@ -585,13 +618,13 @@ classDiagram
 flowchart TD
   start(["compute_race(race, timer_events, replacements)"]) --> dedup["Правило 1: прибрати записи з повтореним кільцем,<br/>аномалія duplicate_entry_ring"]
   dedup --> arr["Правило 2: заходи перегонів =<br/>arrival з race_id = race.race_id і з ring"]
-  arr --> cls["class_of для кілець записів<br/>(класи кілець із усіх replacements)"]
+  arr --> cls["Один раз на виклик: RingIndex(replacements),<br/>словник кільце → заходи перегонів,<br/>meters_value для кожного loft_id (спроба 4)"]
   cls --> each{"Є ще запис?"}
   each -- ні --> anom["Правило 11: аномалія inconsistent_clock_checks<br/>для сегментів із заходами і різними зсувами"]
   anom --> out(["RaceOutcome"])
-  each -- так --> dist{"meters_value(токен відстані для loft_id) не None?<br/>(відстань є, більша за 0, у межах Р-8)"}
+  each -- так --> dist{"meters_value для loft_id не None?<br/>(відстань є, токен до 100 символів,<br/>більша за 0, у межах Р-8)"}
   dist -- ні --> nd["status = no_distance"] --> each
-  dist -- так --> cand["Правило 4: кандидати = заходи з тим самим кільцем<br/>або з кільцем, якого немає в записах,<br/>але з того самого класу"]
+  dist -- так --> cand["Правило 4: кандидати = заходи з тим самим кільцем<br/>або з кільцем, якого немає в записах,<br/>але з того самого класу (пошук за словником)"]
   cand --> hasc{"Кандидати є?"}
   hasc -- ні --> na["status = no_arrival"] --> each
   hasc -- так --> tt["Правило 6: true_time для кожного кандидата<br/>за подіями годинника його таймера"]
@@ -634,7 +667,7 @@ erDiagram
   race_distances {
     text race_id PK, FK
     text loft_id PK
-    text meters "токен JSON-числа символ у символ"
+    text meters "токен JSON-числа символ у символ, до 100 символів"
   }
   timer_events {
     text timer_id PK
@@ -673,17 +706,17 @@ erDiagram
 
 | Модуль | Публічне | Залежить від |
 |---|---|---|
-| `pigeon/core/numbers.py` (нове) | `class NumberToken(str)` — точний текст JSON-числа; `number_key(token) -> tuple` (знак, значущі цифри без нулів на краях, порядок першої значущої цифри; рівність за значенням для Р-11); `token_to_int(token, lo, hi) -> int \| None` (Р-6: перевіряє порядок до `int()`; Р-5: числовий ідентифікатор — лише запис без дробової частини й експоненти); `meters_value(token) -> Fraction \| None` (Р-8: `None` для нуля, відʼємного й порядку поза 10^−30 ≤ метри < 10^30; інакше `Fraction(Decimal(token))`). Показник степеня довший за 30 цифр — одразу поза межами, без перетворення | stdlib |
+| `pigeon/core/numbers.py` (нове) | `class NumberToken(str)` — точний текст JSON-числа; `MAX_METERS_TOKEN = 100` (спроба 4); `number_key(token) -> tuple` (знак, значущі цифри без нулів на краях, порядок першої значущої цифри; рівність за значенням для Р-11); `token_to_int(token, lo, hi) -> int \| None` (Р-6: перевіряє порядок до `int()`; Р-5: числовий ідентифікатор — лише запис без дробової частини й експоненти); `meters_value(token) -> Fraction \| None` — першим рядком: `len(token) > MAX_METERS_TOKEN` → `None` (спроба 4; так і база з уже записаним довшим токеном читається швидко); далі `None` для нуля, відʼємного й порядку поза 10^−30 ≤ метри < 10^30 (Р-8); інакше `Fraction(Decimal(token))`. Показник степеня довший за 30 цифр — одразу поза межами, без перетворення | stdlib |
 | `pigeon/core/model.py` | dataclass-и розділу 6; `content_of(event) -> tuple` (нормалізований вміст за Р-11: метри порівнюються через `number_key`, порядок `entries` значущий) | `numbers`, stdlib |
-| `pigeon/core/moments.py` | `parse_moment(value: object) -> tuple[int, tuple[str, ...]] \| FieldError`; `format_moment(us: int) -> str` | stdlib |
+| `pigeon/core/moments.py` | `parse_moment(value: object) -> tuple[int, tuple[str, ...]] \| FieldError`; `format_moment(us: int) -> str` (у коді спроби 3 її не було, перетворення жило як `_time` у `service`; план переносить його сюди, В4-9) | stdlib |
 | `pigeon/core/clock.py` | `true_time(clock_events: Iterable[TimerEvent], seq: int, clock: int) -> Known \| Unknown` | `model` |
-| `pigeon/core/rings.py` | `class_of(replacements, ring) -> frozenset[str]`; `same_bird(replacements, a, b) -> bool` | `model` |
-| `pigeon/core/race.py` | `compute_race(race, timer_events, replacements) -> RaceOutcome` | `model`, `numbers`, `clock`, `rings` |
+| `pigeon/core/rings.py` | `class RingIndex(replacements)` з методом `class_of(ring) -> frozenset[str]`: граф замін будується один раз у конструкторі, знайдений клас запамʼятовується для кожного свого кільця (спроба 4, В4-4); `class_of(replacements, ring) -> frozenset[str]` і `same_bird(replacements, a, b) -> bool` з тією самою поведінкою, через `RingIndex` | `model` |
+| `pigeon/core/race.py` | `compute_race(race, timer_events, replacements) -> RaceOutcome`. Один виклик (спроба 4): один `RingIndex`; `meters_value` один раз на `loft_id`; словник «кільце → заходи цих перегонів» для пошуку кандидатів (В4-3 … В4-5); правила кроку 4 не змінюються | `model`, `numbers`, `clock`, `rings` |
 | `pigeon/core/protocol.py` | `speed_token(speed: Fraction) -> str`; `to_protocol(outcome) -> str`; `render_json(value) -> str` (серіалізатор, що пише `Token` як є) | `model` |
 | `pigeon/core/season.py` | `season_reliability(races, timer_events, replacements) -> list[BirdRow]` | `model`, `race`, `rings` |
-| `pigeon/ingest.py` | `normalize(body: bytes) -> Normalized \| Invalid`; розбір — `json.loads(text, parse_int=NumberToken, parse_float=NumberToken, parse_constant=<кидає помилку>)` | `core.model`, `core.numbers`, `core.moments` |
+| `pigeon/ingest.py` | `normalize(body: bytes) -> Normalized \| Invalid`; розбір — `json.loads(text, parse_int=NumberToken, parse_float=NumberToken, parse_constant=<кидає помилку>)`; токен метрів, довший за `MAX_METERS_TOKEN`, → `invalid_field:distances_m` до будь-якої іншої дії з ним (спроба 4, В4-2); публічна `is_identifier(text: str) -> bool` — та сама перевірка Р-5, що для рядкового ідентифікатора в події (В4-7) | `core.model`, `core.numbers`, `core.moments` |
 | `pigeon/storage.py` | `Storage` (протокол), `PostgresStorage(pool)`, `LoopGuard(storage)` (нове), `StorageUnavailable`, `StorageCalledOnEventLoop` (нове), `apply_schema(conn)` | `core.model`, psycopg |
-| `pigeon/service.py` (нове) | `ServiceResponse(status: int, body: str)`; синхронні `ingest_event(storage, body: bytes)`, `race_results(storage, race_id)`, `race_detail(storage, race_id)`, `races_list(storage)`, `birds(storage)`, `conflicts(storage)`, `health(storage)` — кожна повертає `ServiceResponse`; `StorageUnavailable` пропускає нагору | `ingest`, `storage`, `core` |
+| `pigeon/service.py` (нове) | `ServiceResponse(status: int, body: str)`; синхронні `ingest_event(storage, body: bytes)`, `race_results(storage, race_id)`, `race_detail(storage, race_id)`, `races_list(storage)`, `birds(storage)`, `conflicts(storage)`, `health(storage)` — кожна повертає `ServiceResponse`; `StorageUnavailable` пропускає нагору. `race_results` і `race_detail` першим рядком: `race_id`, який не проходить `is_identifier`, → 404 `{"error":"race_not_found"}` без звернення до сховища (спроба 4, В4-7). `races_list` упорядковує за (момент `release_at` як ціле, `race_id`) (В4-8) | `ingest`, `storage`, `core` |
 | `pigeon/web.py` | `create_app(storage: Storage, static_dir: Path) -> Starlette`: загортає `storage` у `LoopGuard`; обробники `async def`; обробники винятків | `service`, `storage` (лише `LoopGuard` і винятки), Starlette |
 | `pigeon/__main__.py` | `main() -> int` | `web`, `storage`, uvicorn |
 | `simulator/generator.py` | `generate(season: dict) -> list[tuple[dict, bool]]` (подія, `late`); `cycle_plan(events, seed: int) -> list[dict]` | stdlib |
@@ -709,27 +742,57 @@ def _forbid_event_loop(method: str) -> None:
 
 ### 9.2. Маршрути
 
-Доопрацьовано за дефектом 2. Кожен обробник — `async def` рівно такого вигляду, і нічого більше:
+Доопрацьовано за дефектом 2 і за ревʼю коду (спроба 4). Кожен обробник — `async def` рівно такого вигляду, і нічого більше. `post_events` додатково обмежує тіло (план, В4-6):
 
 ```python
+MAX_BODY = 1_048_576
+TOO_LARGE = '{"status":"invalid","reason":"body_too_large"}'
+
 async def post_events(request: Request) -> Response:
-    body = await request.body()
-    r = await run_in_threadpool(service.ingest_event, storage, body)
+    length = request.headers.get("content-length")
+    if length is not None and length.isdigit() and int(length) > MAX_BODY:
+        return _too_large()                      # тіло не читається
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > MAX_BODY:
+            return _too_large()                  # читання припинено
+        chunks.append(chunk)
+    r = await run_in_threadpool(service.ingest_event, storage, b"".join(chunks))
     return Response(r.body, status_code=r.status, media_type="application/json")
+
+def _too_large() -> Response:                    # рядок журналу: WARNING event_invalid status=413 reason=body_too_large
+    return Response(TOO_LARGE, status_code=413, media_type="application/json")
 ```
 
-Решта обробників так само, але замість тіла беруть `request.path_params["race_id"]` або нічого. `storage` тут — уже загорнуте в `LoopGuard` сховище з `create_app`.
+`await request.body()` у `post_events` більше не вживається: він читає все тіло в памʼять без межі. Перевірка `Content-Length` лише економить читання; гарантію межі дає підрахунок байтів у `request.stream()`, бо тіло без `Content-Length` (передача частинами) теж має бути обмежене.
+
+**[вимір]** starlette 1.10.0, uvicorn 0.54.0, httpx 0.28.1, цей обробник із підставним сервісом, справжні HTTP-запити (Python 3.13.18; тимчасовий скрипт поза репозиторієм):
+
+| Тіло | Відповідь | Що дійшло до сервісу | Наступний запит тим самим клієнтом |
+|---|---|---|---|
+| 100 байт, з `Content-Length` | 200 | 100 байт | 200 |
+| 1 048 576 байт, з `Content-Length` | 200 | 1 048 576 байт | 200 |
+| 1 048 577 байт, з `Content-Length` | 413, 0,04 с | нічого | 200 |
+| 50 МіБ, з `Content-Length` | 413, 0,23 с | нічого | 200 |
+| 1 048 576 байт частинами, без `Content-Length` | 200 | 1 048 576 байт | 200 |
+| 1 048 577 байт частинами | 413 | нічого | 200 |
+| 50 МіБ частинами | 413, 0,09 с | нічого | 200 |
+
+Решта обробників такі самі, як `post_events` до межі тіла, але замість тіла беруть `request.path_params["race_id"]` або нічого. `storage` тут — уже загорнуте в `LoopGuard` сховище з `create_app`.
 
 | Метод і шлях | Обробник | Функція `service` | Читає | Відповіді |
 |---|---|---|---|---|
-| `POST /events` | `post_events` | `ingest_event` | `normalize`, `append` | 200, 400, 503, 500 (Р-9) |
-| `GET /races/{race_id}/results` | `get_results` | `race_results` | `load_race_context`, `compute_race`, `to_protocol` | 200, 404, 503, 500 |
+| `POST /events` | `post_events` | `ingest_event` | `normalize`, `append` | 200, 400, 413, 503, 500 (Р-9) |
+| `GET /races/{race_id}/results` | `get_results` | `race_results` | `is_identifier`, `load_race_context`, `compute_race`, `to_protocol` | 200, 404, 503, 500 |
 | `GET /healthz` | `healthz` | `health` | `ping` (`SELECT 1`) | 200, 503 |
 | `GET /api/v1/races` | `api_races` | `races_list` | `load_all`, `compute_race` | 200, 503 |
-| `GET /api/v1/races/{race_id}` | `api_race` | `race_detail` | `load_race_context`, `compute_race`, `speed_token` (див. розділ 12, п. 5) | 200, 404, 503 |
+| `GET /api/v1/races/{race_id}` | `api_race` | `race_detail` | `is_identifier`, `load_race_context`, `compute_race`, `speed_token` (див. розділ 12, п. 5) | 200, 404, 503 |
 | `GET /api/v1/birds` | `api_birds` | `birds` | `load_all`, `season_reliability` | 200, 503 |
 | `GET /api/v1/conflicts` | `api_conflicts` | `conflicts` | `list_conflicts` | 200, 503 |
 | `GET /` | `index` | — (читає файл `static/index.html`, завантажений у `create_app` один раз) | — | 200 |
+| тіло `POST /events` понад 1 048 576 байт | `post_events` сам, до сервісу | — | — | 413 `{"status":"invalid","reason":"body_too_large"}` (Р-9, спроба 4) |
 | немає такої адреси | обробник винятку 404 | — | — | 404 `{"error":"not_found"}` (Р-9) |
 | адреса є, метод не той | обробник винятку 405 | — | — | 405 `{"error":"method_not_allowed"}` (Р-9) |
 | виняток `StorageUnavailable` | обробник винятку | — | — | 503 `{"status":"unavailable"}` |
@@ -766,7 +829,8 @@ CREATE TABLE IF NOT EXISTS race_entries (
 CREATE TABLE IF NOT EXISTS race_distances (
   race_id text NOT NULL REFERENCES races (race_id),
   loft_id text NOT NULL,
-  meters  text NOT NULL                      -- токен JSON-числа з події, символ у символ (Р-8, Т7.19)
+  meters  text NOT NULL                      -- токен JSON-числа з події, символ у символ (Р-8, Т7.19);
+                                             -- normalize пропускає лише до 100 символів (спроба 4)
           CHECK (meters ~ '^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$'),
   PRIMARY KEY (race_id, loft_id)
 );
@@ -823,9 +887,9 @@ CREATE TABLE IF NOT EXISTS event_conflicts (
 
 ## 11. Слабкі місця
 
-1. **`/api/v1/birds` і `/api/v1/races` читають усю базу і рахують усі перегони на кожен запит.** Для клубу (десятки перегонів, сотні птахів) це дешево. Якщо стане повільно — кеш перед ядром із ключем «найбільший `received_at` у журналі»; ядро не змінюється.
-2. **`load_race_context` читає всі події годинника таймерів, а не лише події навколо заходу.** Історія таймера за кілька сезонів — тисячі рядків; це прийнятно. Звужувати вибірку за `seq` небезпечно: сегмент визначають `power_on` з будь-яким `seq`.
-3. **Усі `ring_replacements` читаються на кожен запит.** Класи кілець глобальні (`A-7`), тож інакше не можна. Тисячі рядків — прийнятно.
+1. **`/api/v1/birds` і `/api/v1/races` читають усю базу і рахують усі перегони на кожен запит; вартість — добуток кількості перегонів на кількість усіх подій таймерів.** Виміри (спроба 4): ревʼю на працюючому застосунку з 347 перегонами, 8246 подіями таймерів і 1196 замінами — 6,29 с і 3,76 с (`docs/06-code-review.md`, зауваження 3); планувальник на тих самих обсягах, лише розрахунок, Python 3.14.11 — 3,9 с і 3,8 с до правок і 0,93 с і 0,73 с після `RingIndex` (`docs/02-plan.md`, спроба 4). `statement_timeout` обмежує лише SQL, а не розрахунок. Для сезону клубу (десятки перегонів) це частки секунди. Якщо стане повільно — кеш перед ядром із ключем «найбільший `received_at` у журналі»; ядро не змінюється. Числа записано в `docs/MISSING.md`, розділ «Вартість читання».
+2. **`load_race_context` читає всі події годинника таймерів, а не лише події навколо заходу; час заходу коштує добуток кількості заходів на кількість подій годинника того самого таймера.** Вимір планувальника (спроба 4): 2000 заходів і 10 000 подій `power_on` — 5,7 с, після правок 4,7 с; цей множник свідомо не усунуто, бо правка зачіпає найризикованішу функцію `true_time`, а такий обсяг потребує понад 12 000 окремих запитів. Звужувати вибірку за `seq` небезпечно: сегмент визначають `power_on` з будь-яким `seq`.
+3. **Усі `ring_replacements` читаються на кожен запит.** Класи кілець глобальні (`A-7`), тож інакше не можна. До спроби 4 граф замін будувався заново для кожного запису, і вартість була добутком записів на всі заміни: за ревʼю, 100 записів і 100 000 замін — 17,79 с; за планувальником, 20 000 записів і 2000 замін — 24,9 с. Тепер `RingIndex` будує граф один раз на виклик: ті самі 20 000 і 2000 — 0,07 с; одна подія на 37 000 записів і 1196 замін — 0,17 с замість 25,7 с (`docs/02-plan.md`, спроба 4). Лишається лінійна вартість від кількості замін на кожен запит.
 4. **Власний серіалізатор `render_json`.** Потрібен, щоб токен `1250.00` пройшов і у відповідь `/api/v1/` (Т13.5). Це код, якого могло б не бути; захист — Т5.5, Т5.7, Т13.5.
 5. **Один процес застосунку.** Масштабування на кілька екземплярів не заважає нічого в коді (стану в памʼяті немає, ідемпотентність у базі), але compose і README описують один.
 6. **Аномалія `inconsistent_clock_checks` за читанням Б не є дефектом таймера** (розділ 5.1; розділ 8, п. 6 специфікації). Вердикт критика додає другий випадок під тією самою умовою: два різні ненульові зсуви — так виглядає `power_on`, який ще не дійшов. Одна аномалія ці випадки не розрізняє. План лишив одну аномалію і дав їй текст для сторінки, кандидат лишив читання А; архітектура лише передає аномалію на сторінку.
@@ -855,6 +919,8 @@ CREATE TABLE IF NOT EXISTS event_conflicts (
 Доопрацювання 2026-12-11: змінено діаграми компонентів, послідовностей 4.1 і 4.2, стану годинника 5.1, стану птаха 5.2, класів, активності й ERD. Усі десять блоків файлу знову відтворено `mmdc`: див. результат нижче.
 
 Схему розділу 9.4 застосовано до PostgreSQL 18.7 (`postgres:18.7-trixie`) двічі поспіль; результат — теж нижче.
+
+Спроба 4 (2026-12-11): змінено послідовності 4.1 і 4.2, діаграму класів, активність і ERD. Усі 10 блоків знову відтворено `mmdc` 11.16.0: код виходу 0, SVG без «Syntax error»; нові підписи (`body_too_large`, `RingIndex`, `is_identifier`, `MAX_METERS_TOKEN`, «до 100 символів») є в SVG. Послідовність 4.1 переглянуто як PNG. Схема 9.4 змінилася лише коментарем.
 
 **[вимір] 2026-12-11.**
 
