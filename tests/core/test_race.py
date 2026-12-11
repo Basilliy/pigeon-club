@@ -360,3 +360,21 @@ def test_t4_23_ring_classes_are_built_once() -> None:
     assert time.perf_counter() - start < 3
     assert len(outcome.entries) == 20_000
     assert {e.status for e in outcome.entries} == {"no_arrival"}
+
+
+def test_t4_24_arrivals_are_found_by_ring() -> None:
+    race = make_race([(f"r{i}", "LA") for i in range(30_000)], LA)
+    release = day26("06:00:00")
+    events = [clock_check(0, release, release)]  # zero offset: the clock tells the true time
+    events += [
+        arrival("T", i + 1, f"r{i}", release + (3600 + i) * 1_000_000, "R") for i in range(5000)
+    ]
+    start = time.perf_counter()
+    outcome = compute_race(race, events, [])
+    assert time.perf_counter() - start < 3
+    finished = [e for e in outcome.entries if e.status == "finished"]
+    assert len(finished) == 5000
+    assert {e.status for e in outcome.entries} == {"finished", "no_arrival"}
+    for e in finished:
+        assert e.flight_us is not None
+        assert e.ring == f"r{e.flight_us // 1_000_000 - 3600}"  # each ring got its own arrival

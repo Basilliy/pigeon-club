@@ -49,6 +49,12 @@ def compute_race(
         if e.type == "arrival" and e.race_id == race.race_id and e.ring and e.clock is not None
     ]
 
+    # Arrivals of this race by ring, once per call (V4-5); the index keeps the order of `arrivals`.
+    by_ring: defaultdict[str, list[tuple[int, TimerEvent]]] = defaultdict(list)
+    for index, a in enumerate(arrivals):
+        assert a.ring is not None  # filtered above
+        by_ring[a.ring].append((index, a))
+
     results = []
     distances: dict[str, Fraction | None] = {}  # one conversion per loft, not per entry (R-8)
     for entry in entries:
@@ -60,11 +66,11 @@ def compute_race(
             continue
         ring_class = ring_index.class_of(entry.ring)
         # Rule 4: same ring, or a ring that is no entry of this race but is in the same class.
-        candidates = [
-            a
-            for a in arrivals
-            if a.ring == entry.ring or (a.ring not in seen_rings and a.ring in ring_class)
-        ]
+        found = list(by_ring.get(entry.ring, ()))
+        for other in ring_class:
+            if other != entry.ring and other not in seen_rings:
+                found.extend(by_ring.get(other, ()))
+        candidates = [a for _, a in sorted(found, key=lambda item: item[0])]  # arrivals order
         if not candidates:
             results.append(EntryResult(entry.ring, entry.loft_id, "no_arrival"))
             continue

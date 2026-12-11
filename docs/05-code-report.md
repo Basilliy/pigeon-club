@@ -760,6 +760,21 @@ E   Failed: Timeout (>5.0s) from pytest-timeout.            (Т13.12)
 
 Зелений запуск: `pytest -k "t4_23 or t13_12" --durations=3` → `2 passed`, Т13.12 0,34 с, Т4.23 0,11 с. `./scripts/test.sh`: код 0, ruff `All checks passed!`, mypy `Success: no issues found in 40 source files`, pytest `416 passed, 2 deselected in 60.77s` (413 + 3).
 
+### В4-5. `compute_race`: заходи шукаються за кільцем (Т4.24)
+
+Тест: `tests/core/test_race.py::test_t4_24_…` (30 000 записів, 5000 заходів таймера `T`, `clock_check` із нульовим зсувом; рівно 5000 `finished`, кожне кільце отримало свій захід). Т4.8, Т4.9, Т4.19 лишилися без змін.
+
+Червоний запуск (`pytest tests/core/test_race.py -k t4_24`, без бази):
+
+```
+E   assert (13650.453754196 - 13639.271084374) < 3          (11,2 с замість 3 с)
+FAILED tests/core/test_race.py::test_t4_24_arrivals_are_found_by_ring
+```
+
+Код: один раз на виклик словник «кільце → заходи цих перегонів» (з номером заходу в списку); кандидати запису — заходи з його кільцем плюс заходи з кожним іншим кільцем його класу, яке не є кільцем жодного запису цих перегонів; кандидати впорядковуються за номером у списку заходів, тож порядок і результат ті самі, що були (правило 4 не змінювалося).
+
+Зелений запуск: `pytest -k t4_24 --durations=2` → `1 passed`, 0,25 с. `./scripts/test.sh`: код 0, ruff `All checks passed!`, mypy `Success: no issues found in 40 source files`, pytest `417 passed, 2 deselected in 59.45s` (416 + 1).
+
 ## Підсумкова перевірка
 
 Виконано на коміті `58afd86` (код застосунку далі не змінювався; після нього лише цей звіт). Усі запуски з обхідними шляхами середовища (`docs/05-environment.md`).
