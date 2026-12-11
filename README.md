@@ -29,7 +29,14 @@ curl -s -X POST http://localhost:8080/events \
 Результати перегонів: масив `{"ring", "speed_m_per_min"}` від найшвидшого, швидкість із двома знаками. Невідомі перегони дають 404 `{"error":"race_not_found"}`, перегони без результатів — `[]`:
 
 ```sh
-curl -s http://localhost:8080/races/R1/results    # [{"ring":"UA-26-0001","speed_m_per_min":1379.31}] після подій сценарію
+curl -s http://localhost:8080/races/R1/results    # 404 {"error":"race_not_found"}, поки подій перегонів немає
+```
+
+Приклад сценарію з 36 подій (`tests/fixtures/fa.jsonl`, по одній події на рядок):
+
+```sh
+while IFS= read -r line; do curl -s -X POST http://localhost:8080/events -d "$line"; echo; done < tests/fixtures/fa.jsonl
+curl -s http://localhost:8080/races/R1/results    # [{"ring":"UA-26-0009","speed_m_per_min":1953.13},{"ring":"UA-26-0001","speed_m_per_min":1379.31}, …]: дев'ять записів
 ```
 
 Симулятор працює весь час і шле події з ідентифікаторами, що починаються з `SIM-` (`race_id`, `timer_id`, кільця, `loft_id`), тож із вашими ідентифікаторами вони не перетнуться. Зупинити лише його: `docker compose stop simulator`. Почати з чистої бази (видаляє всі дані разом із томом): `docker compose down -v`.
