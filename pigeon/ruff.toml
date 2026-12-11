@@ -1,0 +1,5 @@
+extend = "../pyproject.toml"
+
+[lint.flake8-tidy-imports.banned-api]
+"psycopg2".msg = "psycopg 3 is used, not psycopg2"
+"simulator".msg = "pigeon must not import the simulator (independent expected values)"

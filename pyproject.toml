@@ -1,0 +1,35 @@
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+# `nobody` cannot write to /srv, hence no cache provider. The persist_* groups run only on request (step 10).
+addopts = "-p no:cacheprovider --import-mode=importlib -m 'not persist_write and not persist_read'"
+timeout = 60
+markers = [
+    "persist_write: writes to the running app (step 10)",
+    "persist_read: reads from the running app after restart (step 10)",
+]
+
+[tool.mypy]
+files = ["pigeon", "tests"]
+strict = true
+cache_dir = "/tmp/.mypy_cache"
+mypy_path = "$MYPY_CONFIG_FILE_DIR"
+explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+# softer for tests
+module = ["tests.*"]
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+disallow_untyped_calls = false
+
+[tool.ruff]
+cache-dir = "/tmp/.ruff_cache"
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "TID"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"psycopg2".msg = "psycopg 3 is used, not psycopg2"

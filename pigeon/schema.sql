@@ -1,0 +1,2 @@
+-- The tables are added by step 7 of the plan. Every statement here is CREATE ... IF NOT EXISTS,
+-- so a restart on a ready database changes nothing.
