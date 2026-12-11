@@ -32,3 +32,52 @@ def meters_value(token: str) -> Fraction | None:
     if not -30 <= order <= 29:
         return None
     return Fraction(Decimal(token))  # Decimal(str) is exact; Fraction(str) fails past 4300 digits
+
+
+class NumberToken(str):
+    """The exact text of a JSON number as it came in the body: `1e5` stays `1e5`."""
+
+    __slots__ = ()
+
+
+_INTEGER = re.compile(r"-?(0|[1-9][0-9]*)")
+
+
+def integer_text(token: str) -> str | None:
+    """Decimal text of an identifier written as a JSON number, or None (R-5).
+
+    Only a number without a fractional part and an exponent is an integer here: `7.0` and `7e0`
+    are None, because it is unknown which string the sender meant. `-0` is the integer 0.
+    """
+    if _INTEGER.fullmatch(token) is None:
+        return None
+    return "0" if token == "-0" else str(token)  # str(): a plain str, not a NumberToken
+
+
+def token_to_int(token: str, lo: int, hi: int) -> int | None:
+    """Value of a JSON number as an integer in lo..hi, or None (R-6).
+
+    `1.0` is 1 and `1e3` is 1000; `1.5`, a number outside lo..hi and a malformed token are None.
+    The order of the number is checked before `int()`, so `1e999999999` or a 6000-digit number
+    never gets expanded.
+    """
+    match = _NUMBER.fullmatch(token)
+    if match is None:
+        return None
+    sign, whole, fraction, exponent_text = match.groups()
+    digits = (whole + (fraction or "")).lstrip("0")
+    exponent_digits = (exponent_text or "0").lstrip("+-").lstrip("0")
+    if not digits:
+        return 0 if lo <= 0 <= hi else None
+    if len(exponent_digits) > _MAX_EXPONENT_DIGITS:
+        return None  # a non-zero number with such an exponent is fractional or far out of range
+    exponent = int(exponent_digits or "0") * (-1 if (exponent_text or "").startswith("-") else 1)
+    scale = exponent - len(fraction or "")  # value = digits * 10^scale
+    stripped = digits.rstrip("0")
+    scale += len(digits) - len(stripped)
+    if scale < 0:
+        return None  # the fractional part is not zero
+    if len(stripped) + scale > max(len(str(abs(lo))), len(str(abs(hi)))):
+        return None
+    value = int(stripped) * 10**scale * (-1 if sign else 1)
+    return value if lo <= value <= hi else None

@@ -77,3 +77,29 @@ class RaceOutcome:
     release_at: int
     entries: tuple[EntryResult, ...]
     anomalies: tuple[Anomaly, ...]
+
+
+@dataclass(frozen=True)
+class Normalized:
+    """An accepted event: its normalized form, the raw body text and the warnings (R-10)."""
+
+    event: Race | TimerEvent | RingReplacement
+    raw: str
+    warnings: tuple[str, ...] = ()
+
+    def key(self) -> tuple[str | int, ...]:
+        """The unique key of the event: (race_id,), (timer_id, seq) or (old_ring, new_ring)."""
+        match self.event:
+            case Race():
+                return (self.event.race_id,)
+            case TimerEvent():
+                return (self.event.timer_id, self.event.seq)
+            case RingReplacement():
+                return (self.event.old_ring, self.event.new_ring)
+
+
+@dataclass(frozen=True)
+class Invalid:
+    """A body that cannot be accepted; `reason` is the code of the 400 response (R-9)."""
+
+    reason: str

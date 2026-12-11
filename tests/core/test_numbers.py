@@ -4,7 +4,7 @@ from fractions import Fraction
 
 import pytest
 
-from pigeon.core.numbers import meters_value
+from pigeon.core.numbers import integer_text, meters_value, token_to_int
 
 
 @pytest.mark.parametrize(
@@ -38,3 +38,42 @@ def test_outside_the_limits_or_not_positive(token: str) -> None:
 def test_many_digits_do_not_make_it_slow_or_fail() -> None:
     assert meters_value("1." + "0" * 100_000 + "1") == 1 + Fraction(1, 10**100_001)
     assert meters_value("9" * 5000) is None  # 5000 digits: beyond 10^30, above the int->str limit
+
+
+@pytest.mark.timeout(5)
+@pytest.mark.parametrize(
+    ("token", "value"),
+    [
+        ("0", 0),
+        ("-0", 0),
+        ("0e999999999", 0),
+        ("1", 1),
+        ("1.0", 1),
+        ("1e3", 1000),
+        ("12e-1", None),
+        ("120e-1", 12),
+        ("1.50e1", 15),
+        ("1.5", None),
+        ("9007199254740993", 9007199254740993),
+        ("9223372036854775807", 2**63 - 1),
+        ("9223372036854775808", None),
+        ("-9223372036854775808", -(2**63)),
+        ("-9223372036854775809", None),
+        ("922337203685477580.7e1", 2**63 - 1),
+        ("1e999999999", None),
+        ("1e-999999999", None),
+        ("1e9999999999999999999", None),
+        ("1" + "0" * 6000, None),
+        ("not a number", None),
+    ],
+)
+def test_token_to_int_r6(token: str, value: int | None) -> None:
+    assert token_to_int(token, -(2**63), 2**63 - 1) == value
+
+
+@pytest.mark.parametrize(
+    ("token", "text"),
+    [("7", "7"), ("-3", "-3"), ("0", "0"), ("-0", "0"), ("7.0", None), ("7e0", None), ("07", None)],
+)
+def test_integer_text_r5(token: str, text: str | None) -> None:
+    assert integer_text(token) == text
