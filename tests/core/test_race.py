@@ -7,6 +7,7 @@ from fractions import Fraction
 import pytest
 
 from pigeon.core.model import Anomaly, EntryResult, RaceOutcome, RingReplacement, TimerEvent
+from pigeon.core.numbers import meters_value
 from pigeon.core.race import compute_race
 from tests.support import (
     arrival,
@@ -334,3 +335,18 @@ def test_t4_22_b_a_million_digit_distance_is_no_distance_at_once() -> None:
     assert time.perf_counter() - start < 1
     assert {e.status for e in outcome.entries} == {"no_distance"}
     assert len(outcome.entries) == 2500
+
+
+def test_t4_25_one_distance_is_converted_once_per_race(monkeypatch: pytest.MonkeyPatch) -> None:
+    race = make_race([("X-1", "LA"), ("X-2", "LA"), ("X-3", "LA")], {"LA": "100000"})
+    events = [arrival("T1", n, f"X-{n}", day26("07:20:00")) for n in (1, 2, 3)]
+    expected = compute_race(race, events, [])
+    calls: list[str] = []
+
+    def counting(token: str) -> Fraction | None:
+        calls.append(token)
+        return meters_value(token)
+
+    monkeypatch.setattr("pigeon.core.race.meters_value", counting)
+    assert compute_race(race, events, []) == expected
+    assert calls == ["100000"]

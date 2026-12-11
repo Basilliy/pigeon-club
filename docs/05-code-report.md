@@ -728,6 +728,22 @@ tests/http/test_events.py:299: AssertionError        (assert 200 == 400)
 
 Зелений запуск `./scripts/test.sh`: код 0, ruff `All checks passed!`, mypy `Success: no issues found in 40 source files`, pytest `412 passed, 2 deselected in 61.91s` (410 + 2).
 
+### В4-3. `compute_race`: одна відстань — одне перетворення (Т4.25)
+
+Тест: `tests/core/test_race.py::test_t4_25_…` (три записи в одній голубʼятні, `meters_value` у модулі `pigeon.core.race` підмінено лічильником).
+
+Червоний запуск (`pytest tests/core/test_race.py -k t4_25`, без бази):
+
+```
+E       AssertionError: assert ['100000', '100000', '100000'] == ['100000']
+E         Left contains 2 more items, first extra item: '100000'
+FAILED tests/core/test_race.py::test_t4_25_one_distance_is_converted_once_per_race
+```
+
+Код: у `compute_race` словник `distances` за `loft_id` (значення — `Fraction | None`); `meters_value` викликається лише для першої появи голубʼятні.
+
+Зелений запуск `./scripts/test.sh`: код 0, ruff `All checks passed!`, mypy `Success: no issues found in 40 source files`, pytest `413 passed, 2 deselected in 61.58s` (412 + 1).
+
 ## Підсумкова перевірка
 
 Виконано на коміті `58afd86` (код застосунку далі не змінювався; після нього лише цей звіт). Усі запуски з обхідними шляхами середовища (`docs/05-environment.md`).

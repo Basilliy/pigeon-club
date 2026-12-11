@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from collections.abc import Iterable
+from fractions import Fraction
 
 from pigeon.core.clock import segment_checks, true_time
 from pigeon.core.model import (
@@ -49,8 +50,11 @@ def compute_race(
     ]
 
     results = []
+    distances: dict[str, Fraction | None] = {}  # one conversion per loft, not per entry (R-8)
     for entry in entries:
-        meters = meters_value(race.distances.get(entry.loft_id, ""))  # rule 3
+        if entry.loft_id not in distances:
+            distances[entry.loft_id] = meters_value(race.distances.get(entry.loft_id, ""))
+        meters = distances[entry.loft_id]  # rule 3
         if meters is None:
             results.append(EntryResult(entry.ring, entry.loft_id, "no_distance"))
             continue
