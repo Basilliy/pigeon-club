@@ -555,7 +555,7 @@ tests/simulator: 46 passed in 16.13s
 
 Перевірка кроку з плану (пункт 7), з обхідними шляхами середовища (`COMPOSE_FILE` з додатковим файлом поза репозиторієм): `docker compose down` → код 0; `docker compose up -d --wait --build` → код 0, `docker compose ps`: `db` і `app` `(healthy)`, `simulator` `Up`; `curl -fsS http://localhost:8080/healthz` → `{"status":"ok"}`; `docker compose down && docker compose up -d --wait` → коди 0 і 0, ті самі три сервіси. `./scripts/test.sh` → код 0, `384 passed, 2 deselected`.
 
-Хеш коміту: (див. наступний коміт)
+Хеш коміту: 02dcf2e (`Step 12: check-platforms.sh, platforms and free local images`)
 
 ## Підсумкова перевірка
 
