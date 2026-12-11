@@ -2,6 +2,7 @@ services:
   db:
     image: postgres:18.7-trixie
     environment: {POSTGRES_USER: pigeon, POSTGRES_PASSWORD: pigeon, POSTGRES_DB: pigeon}
+    volumes: ["pgdata:/var/lib/postgresql"]  # PG 18+: exactly this path, not .../data
     healthcheck:
       # -h 127.0.0.1 is required: during first init the temporary server listens on the Unix socket only
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "pigeon", "-d", "pigeon"]
@@ -30,4 +31,7 @@ services:
     build: {context: ., target: test}
     environment:
       TEST_DATABASE_URL: "postgresql://pigeon:pigeon@test-db:5432/pigeon"
+      APP_URL: "http://app:8080"
     depends_on: {test-db: {condition: service_healthy}}
+volumes:
+  pgdata:

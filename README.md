@@ -25,6 +25,8 @@ curl -s -X POST http://localhost:8080/events \
 curl -s http://localhost:8080/races/R1/results    # [{"ring":"UA-26-0001","speed_m_per_min":1379.31}]
 ```
 
+Дані `db` лежать в іменованому томі `pgdata`: `docker compose down` їх зберігає, а `docker compose down -v` видаляє разом з томом.
+
 Потрібні лише Docker і `docker compose`. Порт на машині змінює змінна `APP_PORT` (за замовчуванням 8080). Зараз працюють `db` (PostgreSQL) і `app` (`/healthz`, `POST /events`, `GET /races/{race_id}/results`, `GET /api/v1/conflicts`); решта сервісів зʼявиться в наступних кроках плану (`docs/02-plan.md`).
 
 ## Тести
@@ -34,3 +36,11 @@ curl -s http://localhost:8080/races/R1/results    # [{"ring":"UA-26-0001","speed
 ```
 
 Скрипт збирає образ `tests`, піднімає тестову базу `test-db` і запускає в контейнері `ruff`, `mypy` і `pytest`. Код виходу 0 лише тоді, коли зелені всі три. Тестова база окрема від `db` і не зберігає даних.
+
+Перевірка, що дані переживають `down` і `up`:
+
+```sh
+./scripts/check-persistence.sh
+```
+
+Скрипт зупиняє стек (без `-v`), піднімає `db` і `app`, надсилає в `app` перегони `CHK-R1` і прихід, зупиняє стек, піднімає `db` і `app` знову і лише читає результат. Код 0, якщо результат на місці. Скрипт лишає `db` і `app` запущеними; дані з префіксом `CHK-` лишаються в томі.
