@@ -1,10 +1,17 @@
 """meters_value (plan R-8): exact value or None outside 10^-30 <= meters < 10^30."""
 
+import time
 from fractions import Fraction
 
 import pytest
 
-from pigeon.core.numbers import integer_text, meters_value, number_key, token_to_int
+from pigeon.core.numbers import (
+    MAX_METERS_TOKEN,
+    integer_text,
+    meters_value,
+    number_key,
+    token_to_int,
+)
 
 
 @pytest.mark.parametrize(
@@ -36,8 +43,23 @@ def test_outside_the_limits_or_not_positive(token: str) -> None:
 
 @pytest.mark.timeout(5)
 def test_many_digits_do_not_make_it_slow_or_fail() -> None:
-    assert meters_value("1." + "0" * 100_000 + "1") == 1 + Fraction(1, 10**100_001)
+    # V4-1: a token longer than 100 characters is not a distance, whatever its digits
+    assert meters_value("1." + "0" * 100_000 + "1") is None
     assert meters_value("9" * 5000) is None  # 5000 digits: beyond 10^30, above the int->str limit
+
+
+@pytest.mark.timeout(5)
+def test_t4_22_a_million_digits_is_no_value_at_once() -> None:
+    start = time.perf_counter()
+    assert meters_value("1." + "7" * 1_000_000) is None
+    assert time.perf_counter() - start < 1
+
+
+def test_t4_22_the_length_limit_is_100_characters() -> None:
+    at_limit = "1." + "7" * 98  # 100 characters
+    assert len(at_limit) == MAX_METERS_TOKEN == 100
+    assert meters_value(at_limit) == Fraction(int("1" + "7" * 98), 10**98)
+    assert meters_value(at_limit + "7") is None  # 101 characters
 
 
 @pytest.mark.timeout(5)

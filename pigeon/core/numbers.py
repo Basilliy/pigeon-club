@@ -6,6 +6,7 @@ from fractions import Fraction
 
 # JSON number grammar; groups: sign, integer part, fraction digits, exponent.
 _NUMBER = re.compile(r"(-?)(0|[1-9][0-9]*)(?:\.([0-9]+))?(?:[eE]([+-]?[0-9]+))?")
+MAX_METERS_TOKEN = 100  # R-8: a longer text is not a distance (Fraction() of it is quadratic)
 _MAX_EXPONENT_DIGITS = 30  # a longer exponent is far outside 10^-30 <= metres < 10^30
 
 
@@ -15,6 +16,8 @@ def meters_value(token: str) -> Fraction | None:
     None for zero, a negative number and a number outside 10^-30 <= metres < 10^30. The order of
     the number is found from the text, so a huge exponent or digit string is never expanded.
     """
+    if len(token) > MAX_METERS_TOKEN:  # first: the text is not even looked at (R-8)
+        return None
     match = _NUMBER.fullmatch(token)
     if match is None:
         return None

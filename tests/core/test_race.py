@@ -1,6 +1,7 @@
 """Step 4: compute_race (T4.1 ... T4.21 and extras). Speeds are compared as exact fractions."""
 
 import random
+import time
 from fractions import Fraction
 
 import pytest
@@ -323,3 +324,13 @@ def test_t4_21_limits_of_the_calculation() -> None:
     assert [e.status for e in got] == ["finished", "finished"] + ["no_distance"] * 4
     assert got[0].speed == Fraction(10**30 - 1, 80)
     assert got[1].speed == Fraction(1, 80 * 10**30)
+
+
+@pytest.mark.timeout(5)
+def test_t4_22_b_a_million_digit_distance_is_no_distance_at_once() -> None:
+    race = make_race([(f"r{i}", "LA") for i in range(2500)], {"LA": "1." + "7" * 1_000_000})
+    start = time.perf_counter()
+    outcome = compute_race(race, [], [])
+    assert time.perf_counter() - start < 1
+    assert {e.status for e in outcome.entries} == {"no_distance"}
+    assert len(outcome.entries) == 2500

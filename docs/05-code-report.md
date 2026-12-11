@@ -688,6 +688,31 @@ check-clean-clone: OK
 
 Хеші комітів: `1eac9f7` (`Step 14: reviewer documents and clean clone check`), `58afd86` (`Step 14: README example with the analyst scenario`). Звіт із підсумковою перевіркою: `7b409ec` (`Step 14: code report, final check, STATUS: DONE`). Цей рядок із хешем записано ще одним комітом.
 
+## Доопрацювання за ревʼю коду
+
+Запуск 11. Підстава: `docs/06-code-review.md` (`VERDICT: FAIL`), завдання В4-1 … В4-11 з розділу «Спроба 4» у `docs/02-plan.md`. Усі запуски з обхідними шляхами середовища (`COMPOSE_FILE` з додатковим файлом поза репозиторієм, `docs/05-environment.md`). Повна перевірка після кожного завдання: `./scripts/test.sh`. Для червоного запуску без бази: `docker compose --profile test run --rm --build --no-deps tests pytest <файли> -k <вибір>`. Хеш коміту завдання записано окремим комітом наприкінці розділу (коміт не може містити власного хеша).
+
+### В4-1. `meters_value`: запис довший за 100 символів — «немає значення» (Т4.22)
+
+Тести: `tests/core/test_numbers.py` (змінено перше твердження `test_many_digits_do_not_make_it_slow_or_fail`, як вимагає план; додано Т4.22 (а) і (в)), `tests/core/test_race.py` (Т4.22 (б)). Сталу `MAX_METERS_TOKEN = 100` додано до червоного запуску (без неї тест не імпортувався б), перевірки довжини ще не було.
+
+Червоний запуск (`pytest tests/core/test_numbers.py tests/core/test_race.py -k "t4_22 or many_digits"`):
+
+```
+E   Failed: Timeout (>5.0s) from pytest-timeout.
+FAILED tests/core/test_numbers.py::test_many_digits_do_not_make_it_slow_or_fail
+FAILED tests/core/test_numbers.py::test_t4_22_a_million_digits_is_no_value_at_once
+FAILED tests/core/test_numbers.py::test_t4_22_the_length_limit_is_100_characters
+FAILED tests/core/test_race.py::test_t4_22_b_a_million_digit_distance_is_no_distance_at_once
+4 failed, 89 deselected in 27.98s
+```
+
+Причини: (а) і (б) не вкладаються в 5 с (обмеження тесту; одне перетворення триває ~14 с), у (в) запис на 101 символ дає значення, а не `None`.
+
+Код: перший рядок `meters_value` — `if len(token) > MAX_METERS_TOKEN: return None`.
+
+Зелений запуск `./scripts/test.sh`: код 0, ruff `All checks passed!`, mypy `Success: no issues found in 40 source files`, pytest `410 passed, 2 deselected in 60.13s` (407 + 3).
+
 ## Підсумкова перевірка
 
 Виконано на коміті `58afd86` (код застосунку далі не змінювався; після нього лише цей звіт). Усі запуски з обхідними шляхами середовища (`docs/05-environment.md`).
