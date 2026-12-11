@@ -1,6 +1,8 @@
 """Data types of the core. Moments are integer microseconds since 1970-01-01T00:00:00Z (R-3)."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from fractions import Fraction
 
 
 @dataclass(frozen=True)
@@ -30,3 +32,48 @@ class Unknown:
 class RingReplacement:
     old_ring: str
     new_ring: str
+
+
+@dataclass(frozen=True)
+class Entry:
+    ring: str
+    loft_id: str
+
+
+@dataclass(frozen=True)
+class Race:
+    race_id: str
+    release_at: int
+    entries: tuple[Entry, ...]
+    distances: Mapping[str, str]  # loft_id -> meters as the exact text of the JSON number
+
+
+@dataclass(frozen=True)
+class EntryResult:
+    ring: str
+    loft_id: str
+    status: str  # finished | no_arrival | no_distance | clock_unknown | only_before_release
+    arrival_ring: str | None = None
+    timer_id: str | None = None
+    seq: int | None = None
+    arrived_at: int | None = None
+    clock_basis: str | None = None
+    flight_us: int | None = None
+    speed: Fraction | None = None  # meters per minute, exact
+    doubtful: bool = False
+
+
+@dataclass(frozen=True)
+class Anomaly:
+    kind: str  # duplicate_entry_ring | inconsistent_clock_checks
+    ring: str | None = None
+    timer_id: str | None = None
+    segment_start_seq: int | None = None  # seq of the power_on that began the segment; None: first
+
+
+@dataclass(frozen=True)
+class RaceOutcome:
+    race_id: str
+    release_at: int
+    entries: tuple[EntryResult, ...]
+    anomalies: tuple[Anomaly, ...]

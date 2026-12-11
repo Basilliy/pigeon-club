@@ -6,17 +6,19 @@ from pigeon.core.model import Known, TimerEvent, Unknown
 from pigeon.core.moments import MAX_US, MIN_US
 
 
-def true_time(clock_events: Iterable[TimerEvent], seq: int, clock: int) -> Known | Unknown:
-    """Pure and total: never raises, does not rely on the order of `clock_events`.
+def segment_checks(
+    clock_events: Iterable[TimerEvent], seq: int
+) -> tuple[int | None, list[TimerEvent]]:
+    """Segment of the arrival `seq`: (seq of the power_on that began it or None, its checks).
 
-    The arrival's segment lies between the nearest `power_on` before `seq` and the nearest one after
-    it. The offset comes from the nearest check after the arrival, else from the nearest one before.
+    The segment lies between the nearest `power_on` before `seq` and the nearest one after it. A
+    check without `clock` or `true_time` cannot give an offset and is dropped (the database never
+    holds one).
     """
     events = list(clock_events)
     power_ons = [e.seq for e in events if e.type == "power_on"]
     lower = max((p for p in power_ons if p < seq), default=None)
     upper = min((p for p in power_ons if p > seq), default=None)
-    # A check without `clock` or `true_time` cannot give an offset; the database never holds one.
     checks = [
         e
         for e in events
@@ -26,6 +28,15 @@ def true_time(clock_events: Iterable[TimerEvent], seq: int, clock: int) -> Known
         and (lower is None or e.seq > lower)
         and (upper is None or e.seq < upper)
     ]
+    return lower, checks
+
+
+def true_time(clock_events: Iterable[TimerEvent], seq: int, clock: int) -> Known | Unknown:
+    """Pure and total: never raises, does not rely on the order of `clock_events`.
+
+    The offset comes from the nearest check after the arrival, else from the nearest one before.
+    """
+    lower, checks = segment_checks(clock_events, seq)
     after = min((e for e in checks if e.seq > seq), key=lambda e: e.seq, default=None)
     before = max((e for e in checks if e.seq < seq), key=lambda e: e.seq, default=None)
     check = after or before
