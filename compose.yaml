@@ -1,3 +1,4 @@
+name: pigeon-club
 services:
   db:
     image: postgres:18.7-trixie
