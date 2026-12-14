@@ -1115,3 +1115,108 @@ scratch/__pycache__/verify_examples.cpython-313.pyc
 - Перевірка `Content-Length` у `_read_body` порівнює довжину цифр, а не `int()`, щоб заголовок з тисячами цифр не міг викликати помилку перетворення. Нецифровий заголовок відхиляє сервер (`h11`) ще до обробника.
 - Тест Т7.22 надсилає тіло у 1 МіБ кілька разів; тест триває частки секунди, але на повільній машині може відчутно додати часу до повного прогону.
 
+
+## Доопрацювання: права файлів у образі
+
+Запуск 12. Підстава: перевірка на машині кандидата 14 грудня 2026 (`docs/worklog.md`), завдання В5-1 … В5-4 з розділу «Спроба 5: права файлів у образі» у `docs/02-plan.md`, підрозділ «Спроба 5» у `docs/03-tech-spec.md`. Усі запуски з обхідними шляхами середовища (`COMPOSE_FILE=compose.yaml:<додатковий файл поза репозиторієм>`, `docs/05-environment.md`). Скрипт `check-clean-clone.sh` працює лише на закоміченому дереві, тому звіт про В5-1 … В5-4 дописано окремим комітом після них; хеші нижче — коміти самих завдань.
+
+Змінені файли: `scripts/check-clean-clone.sh` (В5-1), `Dockerfile` (В5-2), `README.md` (В5-3), `docs/MISSING.md` (В5-4).
+
+### В5-1. `check-clean-clone.sh`: клон з `umask 077`, перевірка прав, видалення образів (Т14.7, Т14.8)
+
+Зроблено за «Точними рядками» плану: клон з `umask 077`; обидва `down -v --remove-orphans` дістали `--rmi local`; змінна `perm_check`; кроки `права файлів у контейнері app` і `права файлів в образі tests`; два речення в заголовку скрипта. `sh -n` без зауважень.
+
+Червоний запуск Т14.7 (скрипт із В5-1, `Dockerfile` ще без `chmod`; `./scripts/check-clean-clone.sh`), код 1:
+
+```
+check-clean-clone: ==> git clone (umask 077)
+check-clean-clone: ==> docker compose up -d --wait
+ Container pigeon-clean-clone-app-1 Error dependency app failed to start
+dependency failed to start: container pigeon-clean-clone-app-1 exited (1)
+check-clean-clone: команда 'docker compose up -d --wait' завершилась з кодом 1
+```
+
+Т14.8 після В5-1: `docker images --format '{{.Repository}}' | grep -c '^pigeon-clean-clone-'` → `0` (прогін завершився з кодом 1, образів не лишилося). Червоний стан Т14.8 відтворено на старому скрипті (коміт `b51b485`, копія репозиторію поза робочою папкою): прогін дав код 0 і `check-clean-clone: OK`, а після нього лишилися `pigeon-clean-clone-tests`, `pigeon-clean-clone-simulator`, `pigeon-clean-clone-app`. Їх видалено вручну.
+
+Хеш коміту: `5eb0a0c` (`Fix V5-1: …`).
+
+### В5-2. `Dockerfile`: `RUN chmod -R u=rwX,go=rX /srv` у двох етапах (Т14.7)
+
+Два рядки і коментар перед першим, точно за планом; решта файла не змінилася.
+
+Зелений запуск Т14.7 (`./scripts/check-clean-clone.sh`), код 0:
+
+```
+check-clean-clone: ==> git clone (umask 077)
+check-clean-clone: ==> docker compose up -d --wait
+check-clean-clone: ==> права файлів у контейнері app
+check-clean-clone: ==> ./scripts/test.sh
+All checks passed!
+Success: no issues found in 40 source files
+====================== 428 passed, 2 deselected in 55.90s ======================
+check-clean-clone: ==> права файлів в образі tests
+check-clean-clone: ==> ./scripts/check-simulator.sh
+SIM CHECK PASS races=4
+check-clean-clone: OK
+```
+
+Після обох кроків перевірки прав у виводі немає рядків (крім виводу самого compose про контейнер). Образів `pigeon-clean-clone-*` після прогону немає (0).
+
+Перевірки з плану для В5-2 у робочій папці (на коміті `9c2d8a3`):
+
+| Що | Команда | Результат |
+|---|---|---|
+| усі тести | `./scripts/test.sh` | код 0; `All checks passed!`; `Success: no issues found in 40 source files`; `428 passed, 2 deselected in 55.31s` |
+| дані переживають `down` і `up` | `./scripts/check-persistence.sh` | `check-persistence: OK`, код 0 |
+| платформи, без прапорців середовища | `./scripts/check-platforms.sh` | код 1: `ПРОВАЛ: збирання ./Dockerfile для linux/amd64 … pip install … exit code: 1` (усередині збирання немає проксі; це не `chmod`: збій на `pip install`, до нього) |
+| платформи, з прапорцями збирання середовища | `CHECK_PLATFORMS_BUILD_ARGS="--network host --build-arg HTTPS_PROXY=… --build-context python:3.14.11-slim-trixie=docker-image://local/python-proxy:3.14.11-slim-trixie" ./scripts/check-platforms.sh` | код 2, не 1: `OK: збирання ./Dockerfile для linux/amd64`, `провалів 0, не перевірено 5` (429 від Docker Hub і немає емуляції arm64) |
+| права в запущеному `app` | `docker compose exec -T app sh -c 'id -u; find /srv ! -user root -o -perm /022 \| wc -l; echo x >> /srv/pigeon/__init__.py'` | `65534`, `0`, `Permission denied` |
+
+Сама перевірка прав здатна падати (запуск на образі `app`): звичайний образ — код 0; файл 666 під `/srv` — код 1 і рядок `/srv/x`; запуск від root — код 1 і `процес працює від root`.
+
+Хеш коміту: `9c2d8a3` (`Fix V5-2: …`).
+
+### В5-3. README (Т14.9)
+
+Рядок про `check-clean-clone.sh` у таблиці «Тести й перевірки» і абзаци «Права файлів у робочій папці» та про `check-platforms.sh` на машині кандидата в розділі «Перевірено запуском» — дослівно за планом. Рядок `arm64` таблиці платформ не змінено («ні»).
+
+Перевірка Т14.9: `grep -c "umask 077" README.md` → `2`; `grep -c "Права файлів у робочій папці" README.md` → `1`.
+
+Хеш коміту: `c536455` (`Fix V5-3: …`).
+
+### В5-4. `docs/MISSING.md` (Т14.9)
+
+Перший пункт («arm64») замінено текстом плану, до другого додано речення про код 0 на машині кандидата; третій пункт не змінено. У пункті про arm64 є посилання на `docs/02-plan.md`, спроба 5.
+
+Хеш коміту: `835cf23` (`Fix V5-4: …`).
+
+### Підсумкова перевірка після запуску 12
+
+Виконано на коміті `835cf23` (після нього лише цей звіт). З обхідними шляхами середовища.
+
+| Що | Команда | Фактичний вивід |
+|---|---|---|
+| усі тести і статичні перевірки | `./scripts/test.sh` | код 0; `All checks passed!`; `Success: no issues found in 40 source files`; `428 passed, 2 deselected in 55.27s` |
+| чистий клон з `umask 077` | `./scripts/check-clean-clone.sh` | код 0; кроки перевірки прав без рядків; `428 passed, 2 deselected in 56.61s`; `SIM CHECK PASS races=4`; `check-clean-clone: OK`; образів `pigeon-clean-clone-*` після прогону 0 |
+| дані переживають `down` і `up` | `./scripts/check-persistence.sh` | `check-persistence: OK`, код 0 |
+| симулятор | `./scripts/check-simulator.sh` | `SIM CYCLE n=1 events=45 accepted=0 duplicate=45 conflict=0 rejected=0`, `SIM CHECK PASS races=4`, код 0 |
+| `up`, `down`, повторний `up` | `docker compose up -d --wait`, `down`, `up -d --wait`, `down` | усі коди 0; після повторного `up` `app` і `db` `(healthy)`, `simulator` `Up`; `GET /healthz` → `{"status":"ok"}` |
+| платформи, самоперевірка | `./scripts/check-platforms.sh --self-test` | код 0 |
+
+Кількість тестів не змінилася: 428 (pytest-тестів у В5-1 … В5-4 немає, Т14.7 … Т14.9 — запуски й `grep`).
+
+### Що не перевірено в запуску 12
+
+- Збирання виправленого `Dockerfile` для `linux/arm64` і `docker compose up` на arm64: у середовищі немає емуляції. Це повторює кандидат (`docs/MISSING.md`).
+- Чистий запуск без обхідних шляхів середовища (проксі, дзеркало образів): як і раніше, на машині кандидата.
+- Повний `./scripts/check-platforms.sh` дає код 2 (429 від Docker Hub, немає емуляції arm64); без прапорців збирання середовища — код 1 через `pip install` усередині збирання без проксі.
+- Збирання старим збирачем (`DOCKER_BUILDKIT=0`) і робоча папка з правами 666 і 777 (перевірено планувальником) у цьому запуску не повторювалися; перевірка прав здатна падати перевірена лише на трьох випадках вище.
+
+### Відступи від плану і специфікацій (запуск 12)
+
+- Суперечність тексту плану з журналом. План (В5-3, В5-4) називає запуск 14 грудня на машині кандидата «першою спробою» і каже, що `docker compose up` на arm64 «ще не пройшов»; рядок `arm64` таблиці README лишається «ні». Останній рядок журналу `docs/worklog.md` за 14.12, 11:01–11:12 повідомляє про другий запуск кандидата на коміті `abcbea9` (клон з файла-пакунка, без обхідних шляхів): `docker compose up -d --wait` код 0, `/healthz` ok, `./scripts/test.sh` код 0 (428 passed), `down` код 0. Тексти плану внесено в README і `docs/MISSING.md` без змін; рядок `arm64` таблиці README і пункт про arm64 в `docs/MISSING.md` має уточнити оркестратор за журналом.
+- Для запуску `check-platforms.sh` у цьому середовищі потрібні прапорці збирання (`CHECK_PLATFORMS_BUILD_ARGS`), інакше код 1 не від `chmod`; у репозиторії про них нічого немає.
+
+### Спрощення (запуск 12)
+
+Нових немає: рядки взято з плану дослівно. Відомі межі, що з них випливають: `perm_check` не знаходить файлів, права яких змінюють уже після збирання (не потрібно: образ незмінний); скрипт перевіряє `/srv`, а не весь образ.
