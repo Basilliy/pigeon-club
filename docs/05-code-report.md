@@ -1220,3 +1220,143 @@ check-clean-clone: OK
 ### Спрощення (запуск 12)
 
 Нових немає: рядки взято з плану дослівно. Відомі межі, що з них випливають: `perm_check` не знаходить файлів, права яких змінюють уже після збирання (не потрібно: образ незмінний); скрипт перевіряє `/srv`, а не весь образ.
+
+## Доопрацювання: залежності від машини рецензента
+
+Запуск 13. Підстава: третє ревʼю коду (`docs/06-code-review-3.md`), рішення кандидата (`docs/04-decisions.md`, розділ «Після третього ревʼю коду»), завдання В6-1 … В6-6 з розділу «Спроба 6: залежності від машини рецензента» у `docs/02-plan.md`, підрозділ «Спроба 6» у `docs/03-tech-spec.md`. Усі запуски з обхідними шляхами середовища (`COMPOSE_FILE=compose.yaml:<додатковий файл поза репозиторієм>`, `docs/05-environment.md`). `check-clean-clone.sh` працює лише на закоміченому дереві, тому кожне завдання закомічено до його прогону, а цей розділ звіту дописано окремим комітом після В6-6; хеші нижче — коміти самих завдань. Скрипт скрізь запускався як `./scripts/check-clean-clone.sh`, вивід нижче скорочено до рядків кроків і значущих рядків.
+
+Змінені файли: `scripts/check-clean-clone.sh` (В6-1), `.gitattributes` (новий, В6-2), `compose.yaml` (В6-3), `.dockerignore`, `.gitignore` (В6-4), `README.md` (В6-5), `docs/MISSING.md` (В6-6).
+
+### В6-1. `check-clean-clone.sh`: клон з `core.autocrlf=true` у папці `клуб 'Голуби'`, файли поза git, нові кроки (Т14.10 … Т14.12)
+
+Зроблено за «Точними рядками» плану: п'ять рядків заголовка; `clone="$tmp/клуб 'Голуби'"`; клон з `umask 077` і `-c core.autocrlf=true`; функції `eol_check` і `name_check` та кроки `закінчення рядків у клоні`, `назва проєкту з compose.yaml`; сім файлів поза git з нетекстовими байтами; `srv_check` замість `perm_check` (шукає ще й `._*` та `.DS_Store`); кроки `вміст /srv у контейнері app` і `вміст /srv в образі tests`. `sh -n` без зауважень.
+
+Червоний стан (код 1; у виводі 129 рядків із `w/crlf`, показано початок і кінець):
+
+```
+check-clean-clone: ==> git clone (umask 077, core.autocrlf=true)
+check-clean-clone: ==> закінчення рядків у клоні
+i/lf    w/crlf  attr/                 	.claude/agents/analyst.md
+i/lf    w/crlf  attr/                 	.claude/agents/architect.md
+…
+i/lf    w/crlf  attr/                 	tests/support.py
+check-clean-clone: команда 'закінчення рядків у клоні' завершилась з кодом 1
+```
+
+Це стан, який план описує для В6-1 (код 1 на кроці `закінчення рядків у клоні`, 129 рядків `w/crlf`).
+
+Хеш коміту: `c545364` (`Fix V6-1: …`).
+
+### В6-2. `.gitattributes` (Т14.10)
+
+Файл із двох рядків за планом: коментар і `* text=auto eol=lf`.
+
+Стан після коміту (`./scripts/check-clean-clone.sh`), код 1, крок `закінчення рядків у клоні` пройдено, далі:
+
+```
+check-clean-clone: ==> git clone (umask 077, core.autocrlf=true)
+check-clean-clone: ==> закінчення рядків у клоні
+check-clean-clone: ==> назва проєкту з compose.yaml
+project name must not be empty
+check-clean-clone: команда 'назва проєкту з compose.yaml' завершилась з кодом 1
+```
+
+Хеш коміту: `7cf6bb5` (`Fix V6-2: …`).
+
+### В6-3. `compose.yaml`: `name: pigeon-club` (Т14.11)
+
+Новий перший рядок файла, решта без змін.
+
+Стан після коміту, код 1, обидва перші нові кроки пройдено, `up -d --wait` пройшов, далі:
+
+```
+check-clean-clone: ==> docker compose up -d --wait
+ … Container pigeon-clean-clone-simulator-1 Healthy
+check-clean-clone: ==> вміст /srv у контейнері app
+/srv/simulator/._season.json
+/srv/pigeon/.DS_Store
+/srv/pigeon/._web.py
+/srv/pigeon/core/._race.py
+check-clean-clone: команда 'вміст /srv у контейнері app' завершилась з кодом 1
+```
+
+Рівно чотири шляхи, як у плані. Образів `pigeon-clean-clone-*` після цього прогону 0.
+
+Хеш коміту: `c1628fb` (`Fix V6-3: …`).
+
+### В6-4. `.dockerignore` і `.gitignore` (Т14.12)
+
+У кінець `.dockerignore` додано `**/._*` і `**/.DS_Store`, у кінець `.gitignore` — `._*`; решта файлів без змін.
+
+Зелений стан (`./scripts/check-clean-clone.sh`), код 0:
+
+```
+check-clean-clone: ==> git clone (umask 077, core.autocrlf=true)
+check-clean-clone: ==> закінчення рядків у клоні
+check-clean-clone: ==> назва проєкту з compose.yaml
+check-clean-clone: ==> docker compose up -d --wait
+check-clean-clone: ==> вміст /srv у контейнері app
+check-clean-clone: ==> ./scripts/test.sh
+All checks passed!
+Success: no issues found in 40 source files
+====================== 428 passed, 2 deselected in 51.61s ======================
+check-clean-clone: ==> вміст /srv в образі tests
+check-clean-clone: ==> ./scripts/check-simulator.sh
+SIM CYCLE n=1 events=45 accepted=0 duplicate=45 conflict=0 rejected=0
+SIM CHECK PASS races=4
+check-clean-clone: OK
+```
+
+Обидва кроки перевірки `/srv` без рядків. `docker images --format '{{.Repository}}' | grep -c '^pigeon-clean-clone-'` → `0`.
+
+Хеш коміту: `eda5b8c` (`Fix V6-4: …`).
+
+### В6-5. README (Т14.13)
+
+Тексти плану внесено дослівно: розділ «Запуск» (том `pigeon-club_pgdata`, назва проєкту, другий клон, старий том), клітинка «що робить» рядка `check-clean-clone.sh`, абзац «Властивості робочої папки» після абзацу «Права файлів у робочій папці». Рядок `arm64` таблиці «Перевірено запуском» не чіпано.
+
+Перевірка Т14.13 (`grep -c … README.md`): `pigeon-club_pgdata` → 1; `COMPOSE_PROJECT_NAME` → 2; `core.autocrlf=true` → 1; `Властивості робочої папки` → 1.
+
+Хеш коміту: `476f8b5` (`Fix V6-5: …`).
+
+### В6-6. `docs/MISSING.md` (Т14.13)
+
+Рядок про файли поза git додано в кінець розділу «Не робимо», рядок про Windows — у кінець розділу «Не перевірено: повторити на машині кандидата». Пункт про arm64 не чіпано.
+
+Перевірка: `grep -c "якого немає в git" docs/MISSING.md` → 1; `grep -c Windows docs/MISSING.md` → 1.
+
+Хеш коміту: `347133c` (`Fix V6-6: …`).
+
+### Підсумкова перевірка після запуску 13
+
+Виконано на коміті `347133c` (після нього лише цей розділ звіту). З обхідними шляхами середовища.
+
+| Що | Команда | Фактичний вивід |
+|---|---|---|
+| усі тести і статичні перевірки | `./scripts/test.sh` | код 0; `All checks passed!`; `Success: no issues found in 40 source files`; `428 passed, 2 deselected in 50.18s` |
+| чистий клон | `./scripts/check-clean-clone.sh` | код 0; усі нові кроки пройдено; `428 passed, 2 deselected in 49.47s`; `SIM CHECK PASS races=4`; `check-clean-clone: OK`; образів `pigeon-clean-clone-*` після прогону 0 |
+| дані переживають `down` і `up` | `./scripts/check-persistence.sh` | `check-persistence: OK`, код 0 |
+| симулятор | `./scripts/check-simulator.sh` | `SIM CYCLE n=1 events=45 accepted=0 duplicate=45 conflict=0 rejected=0`, `SIM CHECK PASS races=4`, код 0 |
+| платформи, самоперевірка | `./scripts/check-platforms.sh --self-test` | код 0 |
+| `up`, `down`, повторний `up`, `down` | `docker compose up -d --wait`, `down`, `up -d --wait`, `down` | усі коди 0; після кожного `up` `app` і `db` `(healthy)`, `simulator` `Up`; `GET /healthz` → `{"status":"ok"}` |
+
+Після перевірки: `docker ps -a` порожній, том `pigeon-club_pgdata` на місці. Кількість тестів не змінилася: 428 (pytest-тестів у В6-1 … В6-6 немає, Т14.10 … Т14.13 — запуски й `grep`).
+
+Том `pigeon-club_pgdata` не видаляли. Прогони `check-clean-clone.sh` працюють під назвою `pigeon-clean-clone` і видаляють лише власні том, мережу й образи.
+
+### Що не перевірено в запуску 13
+
+- Windows, Git Bash, WSL і Docker Desktop: умову CRLF відтворено на Linux параметром `core.autocrlf=true`, файли `._*` і `.DS_Store` створено командою `printf`, а не macOS (`docs/MISSING.md`).
+- Збирання для `linux/arm64` і `docker compose up` на arm64: у середовищі немає емуляції.
+- Чистий запуск без обхідних шляхів середовища (проксі, дзеркало образів): на машині кандидата.
+- Рядок `arm64` таблиці «Перевірено запуском» у README і пункт про arm64 в `docs/MISSING.md` не змінювано за вказівкою оркестратора: їх уточнить він за журналом.
+- Скрипт `check-platforms.sh` без `--self-test` у цьому запуску не запускався: його В6-1 … В6-6 не торкаються.
+- Скіл ponytail прочитано за посиланням (WebFetch повернув стислий виклад правил); рівень `full`.
+
+### Відступи від плану і специфікацій (запуск 13)
+
+Немає. Рядки взято з плану дослівно; прогони після В6-1 … В6-4 збіглися з очікуваними станами плану (129 рядків `w/crlf`; `project name must not be empty`; чотири шляхи в `app`; код 0 і `428 passed`).
+
+### Спрощення (запуск 13)
+
+Нових немає. Відомі межі, що випливають із плану: перевірка `/srv` шукає лише `._*` і `.DS_Store`, а `Thumbs.db`, `desktop.ini` і `…:Zone.Identifier` потрапляють в образ і нічого не ламають (перевірено планувальником); сторонній файл `.py` поза git, що лежить у `pigeon/`, `simulator/` чи `tests/`, потрапляє в образ і його перевірятимуть `ruff` і `mypy` (замінити, якщо образ збиратиметься з вмісту git, а не з робочої папки; `docs/MISSING.md`). Два клони на одній машині ділять проєкт `pigeon-club` і том, поки не задано `COMPOSE_PROJECT_NAME` (README).
