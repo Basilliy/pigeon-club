@@ -52,6 +52,18 @@
 
 `docs/03-architecture.md` не змінено: у ньому немає ні `Dockerfile`, ні опису `check-clean-clone.sh`, а діаграма контейнерів і модель виконання від прав файлів не залежать.
 
+### Спроба 6: залежності від машини рецензента (2026-12-14)
+
+Підстава: третє ревʼю коду (`docs/06-code-review-3.md`, `VERDICT: PASS`, неблокувальні зауваження 1–3), рішення кандидата їх виправити (`docs/04-decisions.md`) і рішення планувальника в розділі «Спроба 6: залежності від машини рецензента» `docs/02-plan.md`. Незгоди з рішеннями плану немає, зокрема з тим, що два клони на одній машині тепер ділять один проєкт і том: до правки так само ділили його два клони в папках з однаковою назвою, а це типовий випадок (`git clone` кладе репозиторій у папку `pigeon-club`); тепер це не залежить від назви папки, дані переживають і перейменування папки (`M-4`), а окремий проєкт для другого клону дає `COMPOSE_PROJECT_NAME` і `APP_PORT` (README, план В6-5; ключ має перевагу над `name:`, за запуском планувальника).
+
+| Що | Де в цьому документі | Завдання плану |
+|---|---|---|
+| `name: pigeon-club` першим рядком `compose.yaml`; том `pigeon-club_pgdata`; другий клон — через `COMPOSE_PROJECT_NAME` і `APP_PORT` | розділ 4 (розклад), розділ 5 (лістинг compose), розділ 6 (команди) | В6-3, В6-5 |
+| `.gitattributes` з `* text=auto eol=lf`; `.dockerignore` з `**/._*`, `**/.DS_Store`; `.gitignore` з `._*` | розділ 4 (розклад) | В6-2, В6-4 |
+| `check-clean-clone.sh`: папка `клуб 'Голуби'`, `core.autocrlf=true`, файли поза git, кроки «закінчення рядків» і «назва проєкту», перевірка вмісту `/srv` | розділ 6, рядок «Чистий клон» | В6-1 |
+
+`docs/03-architecture.md` не змінено: діаграма контейнерів уже називає проєкт `pigeon-club` і том `pgdata` (ключ тому в `compose.yaml` не змінився), а решта документа від назви папки, закінчень рядків і файлів поза git не залежить.
+
 Вхід: `docs/00-task.md`, `docs/01-analysis.md`, `docs/01-grilling.md`, `docs/02-plan.md`. Аналіз і план тут заново не робляться. Ідентифікатори вимог (`M-1`, `F-3` …), припущень (`A-1` …), правил плану (`Р-1` … `Р-13`) і тестів (`Т6.4` …) — з цих документів.
 
 Як читати документ:
@@ -458,7 +470,10 @@ docker compose --profile test run --rm --no-deps tests pytest -m persist_read te
 ```text
 .
 ├── README.md
-├── compose.yaml
+├── compose.yaml               # перший рядок name: pigeon-club (спроба 6)
+├── .gitattributes             # * text=auto eol=lf: LF у робочій папці за будь-якого core.autocrlf (спроба 6)
+├── .dockerignore              # .git, .claude, docs, scratch, **/__pycache__, **/._*, **/.DS_Store
+├── .gitignore                 # .DS_Store, __pycache__/, *.pyc, ._*
 ├── Dockerfile                 # цілі runtime і test
 ├── pyproject.toml             # налаштування pytest (pythonpath, маркери, addopts, timeout), mypy, ruff
 ├── requirements.txt           # залежності runtime, точні версії
@@ -536,6 +551,7 @@ CMD ["pytest"]
 ```
 
 ```yaml
+name: pigeon-club   # спроба 6: назва проєкту не залежить від назви папки; том — pigeon-club_pgdata
 services:
   db:
     image: postgres:18.7-trixie
@@ -594,11 +610,12 @@ volumes:
 | Надіслати подію | `curl -s -X POST http://localhost:8080/events -d '{"type":"ring_replaced","old_ring":"A","new_ring":"B"}'` | `{"status":"accepted"}` |
 | Прочитати результати | `curl -s http://localhost:8080/races/R1/results` | масив за `R-1` або 404 |
 | Зупинити лише симулятор | `docker compose stop simulator` | `app` і `db` працюють далі |
-| Зупинити, зберігши дані | `docker compose down` | том `pgdata` лишається |
+| Зупинити, зберігши дані | `docker compose down` | том `pigeon-club_pgdata` лишається (назва проєкту з `compose.yaml`, а не з назви папки; спроба 6) |
+| Другий клон поруч | `COMPOSE_PROJECT_NAME=pigeon-2 APP_PORT=9090 docker compose up -d --wait` | окремий проєкт і том; без змінної два клони ділять проєкт `pigeon-club` і том (спроба 6) |
 | Почати з чистої бази | `docker compose down -v` | том видалено |
 | Усі тести | `./scripts/test.sh` | код 0 лише коли все зелене |
 | Що всередині `test.sh` | `docker compose --profile test run --rm --build tests sh -c 'ruff check . && mypy && pytest'; код=$?; docker compose --profile test rm -sf test-db; exit $код` | `tests` чекає здорову `test-db`; спершу ruff і mypy, потім pytest (розділ 2.10) |
-| Чистий клон | `./scripts/check-clean-clone.sh` | клон `HEAD` з `umask 077` у нову тимчасову папку; образи проєкту видаляються до і після прогону (`down -v --remove-orphans --rmi local`), тож щоразу збираються з клона; кроки: `docker compose up -d --wait`, перевірка прав у контейнері `app`, `./scripts/test.sh`, перевірка прав в образі `tests`, `./scripts/check-simulator.sh`. Перевірка прав: процес не root, усе під `/srv` належить root, читається всіма, пишеться лише власником, кожен каталог прохідний (спроба 5, план В5-1) |
+| Чистий клон | `./scripts/check-clean-clone.sh` | клон `HEAD` у нову тимчасову папку `клуб 'Голуби'` (без латинських літер, із пробілом і апострофами), зроблений з `umask 077` і `core.autocrlf=true` (спроби 5, 6); у клон кладуться сім файлів поза git (`._*`, `.DS_Store`); образи проєкту видаляються до і після прогону (`down -v --remove-orphans --rmi local`), тож щоразу збираються з клона. Кроки: закінчення рядків у клоні (жодного `w/crlf` чи `w/mixed` у `git ls-files --eol`); назва проєкту з `compose.yaml` (без `COMPOSE_PROJECT_NAME` — `name: pigeon-club`); `docker compose up -d --wait` під назвою `pigeon-clean-clone` на порту 18080; вміст `/srv` у контейнері `app`; `./scripts/test.sh`; вміст `/srv` в образі `tests`; `./scripts/check-simulator.sh`. Перевірка вмісту `/srv`: процес не root, усе належить root, читається всіма, пишеться лише власником, кожен каталог прохідний, файлів `._*` і `.DS_Store` немає (план В5-1, В6-1) |
 | Перевірки рівня 3 | `./scripts/check-persistence.sh`, `check-simulator.sh`, `check-platforms.sh`, `check-clean-clone.sh` | як у Р-2 плану |
 
 ---
