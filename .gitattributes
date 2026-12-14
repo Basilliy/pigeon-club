@@ -1,0 +1,2 @@
+# LF in the working tree on every machine, whatever core.autocrlf says: a shell script with CRLF does not start.
+* text=auto eol=lf
