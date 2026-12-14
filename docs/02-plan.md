@@ -2,6 +2,198 @@
 
 Етап 2 із 6. Вхід: `docs/00-task.md`, `docs/01-analysis.md`, `docs/01-grilling.md`, `scratch/`. Технологій план не обирає: це етап 3.
 
+## Спроба 6: залежності від машини рецензента
+
+Підстава: третє ревʼю коду (`docs/06-code-review-3.md`, `VERDICT: PASS`), неблокувальні зауваження 1–3, і рішення кандидата виправити їх (`docs/04-decisions.md`, розділ «Після третього ревʼю коду»). Розділ — перелік завдань для виконавця. Де він каже інакше, ніж специфікація, діє він як пізніший документ (Р-14). Усі запуски зроблено в цьому середовищі: Docker 29.10.1, compose 5.8.1, amd64, з обхідними шляхами з `docs/05-environment.md`. Windows і macOS для перевірок не потрібні: кожну умову відтворено засобами git і оболонки.
+
+### Три рішення
+
+**1. Назва папки без латинських літер і цифр.** У `compose.yaml` першим рядком додається `name: pigeon-club`. Причина дефекту: `compose.yaml` не задавав назви проєкту, compose брав її з назви папки, а з назви `голуби` виходить порожній рядок. Відтворено **[запуск]**: клон у папку `голуби` → `project name must not be empty`, код 1. Після правки там само: `docker compose up -d --wait` — код 0, `./scripts/check-persistence.sh` — `check-persistence: OK`, `./scripts/check-simulator.sh` — `SIM CHECK PASS races=4`, `./scripts/test.sh` — `428 passed` **[запуск; для цих запусків у копії стояла назва `pigeon-club-plan6`, щоб не зачепити наявний том]**.
+
+Що змінюється з назвами **[запуск: `docker compose config`]**:
+
+- Для папки з назвою `pigeon-club` не змінюється нічого: проєкт був і лишається `pigeon-club`, том — `pigeon-club_pgdata`, образи — `pigeon-club-app`, `pigeon-club-simulator`, `pigeon-club-tests`.
+- Для папки з будь-якою іншою назвою проєкт тепер теж `pigeon-club`. Раніше він мав назву папки, і том називався `<назва папки>_pgdata`. Дані старого тому не видаляються, але новий запуск їх не бачить: він працює з томом `pigeon-club_pgdata`. Що з цим робити, каже README (завдання В6-5): знайти том через `docker volume ls`, далі або працювати з ним командою `COMPOSE_PROJECT_NAME=<стара назва> docker compose up -d --wait`, або видалити.
+- Змінна `COMPOSE_PROJECT_NAME` і ключ `-p` мають перевагу над рядком `name:` **[запуск]**. Тому `check-clean-clone.sh` і далі працює під власною назвою `pigeon-clean-clone` на порту 18080, а `test.sh`, `check-persistence.sh` і `check-simulator.sh` працюють під назвою з `compose.yaml`.
+- Новий наслідок: два клони репозиторію на одній машині тепер ділять один проєкт і один том. Щоб запустити другий поруч, задаються `COMPOSE_PROJECT_NAME` і `APP_PORT`. README це каже.
+
+Відкинуто: файл `.env` із `COMPOSE_PROJECT_NAME` — ще один файл із тим самим наслідком, а Т12.5 вимагає, щоб `docker compose config` працював без `.env`; порада в README «назвіть папку латиницею» — кандидат вирішив виправити, а не описати.
+
+**2. Файли поза git в образі.** У `.dockerignore` додаються два рядки: `**/._*` і `**/.DS_Store`; у `.gitignore` — рядок `._*`. Причина дефекту: `COPY` бере каталоги `pigeon/`, `simulator/`, `tests/` цілком, а файли-супутники `._*.py`, які macOS пише на чужих файлових системах і в архіви, мають розширення `.py` і не є текстом. Відтворено **[запуск]**: чотири такі файли → `./scripts/test.sh` дає код 1, чотири рядки `E902 stream did not contain valid UTF-8`, `Found 4 errors.` Після правки: код 0, `428 passed`; у контейнері `app` і в образі `tests` таких файлів немає, кількість файлів під `/srv` та сама, що без сміття (25 і 49).
+
+Межа рішення, перевірена запуском: будь-який інший файл поза git, що лежить у цих трьох каталогах, і далі потрапляє в образ. Я поклав туди `Thumbs.db`, `desktop.ini`, два файли `…:Zone.Identifier` і файл `Icon` із символом CR у назві: усі пʼять опинилися в образі, `./scripts/test.sh` дав код 0 і `428 passed` **[запуск]**. Вони нічого не ламають, бо жоден засіб не вважає їх кодом. Файл із розширенням `.py`, якого немає в git, перевірятимуть `ruff` і `mypy`: образ збирається з робочої папки, а не з git. Це лишається як названа межа (завдання В6-5 і В6-6).
+
+Відкинуто: білий список у `.dockerignore` (`*` і винятки) — не закриває сміття всередині трьох каталогів, а помилка в списку ламає збирання; виняток `._*` у налаштуваннях `ruff` — файли все одно лежали б в образі, і їх бачили б `mypy` і `pytest`.
+
+**3. Клон із закінченнями рядків CRLF.** Додається файл `.gitattributes` із рядком `* text=auto eol=lf`. Він велить git класти текстові файли в робочу папку з LF на будь-якій машині, хоч що каже `core.autocrlf`. Причина дефекту: з `core.autocrlf=true` перший рядок скрипта закінчується на CR, і оболонка не знаходить інтерпретатор (код 127, відтворив ревʼюер). Відтворено **[запуск]**: `git clone -c core.autocrlf=true` без `.gitattributes` → 129 файлів із 132 мають у робочій папці CRLF (решта три порожні). З `.gitattributes` → жодного; скрипти з такого клона запускаються і проходять. В індексі всі файли вже мають LF (`git ls-files --eol`: 129 `i/lf`, 3 `i/none`), тому додавання `.gitattributes` не змінює жодного наявного файла **[запуск]**.
+
+Відкинуто: правило лише для `*.sh` — `Dockerfile`, `compose.yaml`, `season.json`, фікстури й `schema.sql` тоді й далі залежали б від машини; за ревʼю вони з CRLF працюють, але перевіряти це на кожній зміні нема чим, а одне правило для всіх текстових файлів знімає питання; виклик `sh scripts/…` замість `./scripts/…` у README — CR усередині скрипта однаково ламає команди.
+
+### Сусідні місця
+
+| Місце | Що перевірено | Висновок |
+|---|---|---|
+| Інші файли поза git у `pigeon/`, `simulator/`, `tests/` | `Thumbs.db`, `desktop.ini`, `…:Zone.Identifier`, `Icon` із CR у назві **[запуск]** | потрапляють в образ, нічого не ламають; названа межа |
+| Файли поза git у корені (`._Dockerfile`, `.DS_Store`) | `COPY` їх не бере **[запуск: кількість файлів під `/srv` не змінилася]** | без змін |
+| `Dockerfile`, `compose.yaml`, `*.sh`, `*.py`, `season.json`, `fa.jsonl`, `schema.sql`, `*.toml`, `*.txt` з CRLF | після правки в клоні з `core.autocrlf=true` усі 129 текстових файлів мають LF **[запуск]**; до правки, за ревʼю, `up` і тести в образі проходили, падали лише скрипти | закрито одним правилом |
+| Пробіл і апострофи в шляху до папки | уся перевірка чистого клона йде з папки `клуб 'Голуби'` **[запуск]**; за ревʼю, шлях із пробілами, дужками, `&` і апострофом теж працює | без змін у коді; тепер перевіряється щоразу |
+| Назва проєкту в скриптах | `test.sh`, `check-persistence.sh`, `check-simulator.sh` з папки без латинських літер — коди 0 **[запуск]**; `check-platforms.sh` назви проєкту не вживає, `docker compose --profile test config --images` працює **[запуск]** | без змін |
+| Наявний том `pigeon-club_pgdata` у цьому середовищі | до і після всіх моїх запусків том на місці; мої запуски йшли під назвами `pigeon-club-plan6` і `pigeon-clean-clone` | не зачеплено |
+
+Чого тут перевірити не вдалося: Git for Windows, Git Bash, WSL і Docker Desktop. Умову CRLF відтворено на Linux параметром `core.autocrlf=true`; файли `._*` створено командою `printf`, а не macOS.
+
+### Завдання для виконавця
+
+Порядок важливий, бо кожна правка пересуває відмову скрипта на наступний крок. Спершу В6-1 окремим комітом; далі В6-2, В6-3, В6-4, кожне окремим комітом і з прогоном `./scripts/check-clean-clone.sh` після нього. Скрипт працює лише на закоміченому дереві.
+
+| № | Файл | Що змінити | Стан `./scripts/check-clean-clone.sh` після коміту **[запуск]** |
+|---|---|---|---|
+| В6-1 | `scripts/check-clean-clone.sh` | Тексти в підрозділі «Точні рядки». Клон: `umask 077`, `core.autocrlf=true`, папка `клуб 'Голуби'`. Нові кроки: закінчення рядків; назва проєкту; після клонування в клон кладуться сім файлів поза git; перевірка `/srv` шукає ще й їх. | Червоний: код 1 на кроці `закінчення рядків у клоні`, у виводі 129 рядків із `w/crlf` |
+| В6-2 | `.gitattributes` (новий файл) | Два рядки з підрозділу «Точні рядки» | Червоний, але далі: код 1 на кроці `назва проєкту з compose.yaml`, у виводі `project name must not be empty` |
+| В6-3 | `compose.yaml` | Перший рядок файла: `name: pigeon-club`. Решта без змін. | Червоний, але далі: код 1 на кроці `вміст /srv у контейнері app`, у виводі чотири шляхи: `/srv/simulator/._season.json`, `/srv/pigeon/.DS_Store`, `/srv/pigeon/._web.py`, `/srv/pigeon/core/._race.py` |
+| В6-4 | `.dockerignore`, `.gitignore` | У кінець `.dockerignore` два рядки: `**/._*` і `**/.DS_Store`. У кінець `.gitignore` рядок `._*`. | Зелений: код 0, `428 passed, 2 deselected`, `SIM CHECK PASS races=4`, `check-clean-clone: OK`; образів `pigeon-clean-clone-*` після прогону 0 |
+| В6-5 | `README.md` | Тексти в підрозділі «Точні рядки»: розділ «Запуск», рядок таблиці про `check-clean-clone.sh`, абзац у розділі «Перевірено запуском» | Т14.13 |
+| В6-6 | `docs/MISSING.md` | Тексти в підрозділі «Точні рядки» | Т14.13 |
+
+Після В6-4 ще раз у робочій папці: `./scripts/test.sh` — код 0; `./scripts/check-persistence.sh` — код 0; `./scripts/check-simulator.sh` — код 0; `./scripts/check-platforms.sh --self-test` — код 0.
+
+Тести цього розділу. Усі три живуть у `check-clean-clone.sh`: окремих скриптів немає, бо один клон може мати всі ворожі властивості одразу, а образи збираються один раз.
+
+- Т14.10 (закінчення рядків): крок `закінчення рядків у клоні`. Клон зроблено з `core.autocrlf=true`; `git ls-files --eol` не має жодного рядка з `w/crlf` чи `w/mixed`. Червоний стан — після В6-1: 129 рядків. Зелений — після В6-2. Те, що скрипти з такого клона справді запускаються, перевіряють наступні кроки: `./scripts/test.sh` і `./scripts/check-simulator.sh` викликаються з клона.
+- Т14.11 (назва проєкту): крок `назва проєкту з compose.yaml`. У папці `клуб 'Голуби'` без змінної `COMPOSE_PROJECT_NAME` вивід `docker compose config` має рядок `name: pigeon-club`. Червоний стан — після В6-2: `project name must not be empty`. Зелений — після В6-3. Сам `up` у скрипті йде під назвою `pigeon-clean-clone`, щоб не зачепити запущений застосунок і його том.
+- Т14.12 (файли поза git): у клон кладуться `pigeon/._web.py`, `pigeon/core/._race.py`, `simulator/._season.json`, `tests/._conftest.py`, `tests/core/._test_x.py`, `pigeon/.DS_Store`, `tests/core/.DS_Store` з байтами, які не є текстом. Кроки `вміст /srv у контейнері app` і `вміст /srv в образі tests` не знаходять під `/srv` жодного файла `._*` чи `.DS_Store`; `./scripts/test.sh` дає код 0. Червоний стан — після В6-3: перелік із чотирьох шляхів у контейнері `app`. Зелений — після В6-4.
+- Т14.13 (документи): README має в розділі «Запуск» слова `pigeon-club_pgdata` і `COMPOSE_PROJECT_NAME`; рядок про `check-clean-clone.sh` має слова `core.autocrlf=true`; розділ «Перевірено запуском» має абзац «Властивості робочої папки»; `docs/MISSING.md` має рядки про файли поза git і про Windows.
+
+### Точні рядки
+
+**`.gitattributes`** (В6-2), увесь файл:
+
+```gitattributes
+# LF in the working tree on every machine, whatever core.autocrlf says: a shell script with CRLF does not start.
+* text=auto eol=lf
+```
+
+**`compose.yaml`** (В6-3): новий перший рядок, перед `services:`:
+
+```yaml
+name: pigeon-club
+```
+
+**`.dockerignore`** (В6-4), увесь файл після правки:
+
+```text
+.git
+.claude
+docs
+scratch
+**/__pycache__
+**/._*
+**/.DS_Store
+```
+
+**`.gitignore`** (В6-4), увесь файл після правки:
+
+```text
+.DS_Store
+__pycache__/
+*.pyc
+._*
+```
+
+**`scripts/check-clean-clone.sh`** (В6-1). У коментарі в заголовку два рядки, що починаються з `# The clone is made with umask 077` і `# reviewer can have;`, замінюються на пʼять:
+
+```sh
+# The clone differs from the working folder in every property of a reviewer's machine that git does not
+# fix: it is made with umask 077 (files readable by the owner only) and core.autocrlf=true (the default
+# of Git for Windows), lies in a folder whose name has no Latin letter or digit but a space and
+# apostrophes, and gets files that are not in git (the `._*` companions macOS writes, `.DS_Store`).
+# The images of the project are removed before and after the run.
+```
+
+Рядок `clone="$tmp/pigeon-club"` замінюється на:
+
+```sh
+clone="$tmp/клуб 'Голуби'"
+```
+
+Частина від рядка `step "git clone (umask 077)" …` (разом із коментарем перед ним) до кінця файла стає такою:
+
+```sh
+step "git clone (umask 077, core.autocrlf=true)" \
+  sh -c 'umask 077 && git clone -q -c core.autocrlf=true "$1" "$2"' sh "$root" "$clone"
+cd "$clone" || exit 1
+
+# .gitattributes must keep LF in the working tree whatever core.autocrlf says: a script whose first
+# line ends with CR does not start.
+eol_check() {
+  crlf=$(git ls-files --eol | grep -e 'w/crlf' -e 'w/mixed')
+  [ -z "$crlf" ] || { echo "$crlf"; return 1; }
+}
+step "закінчення рядків у клоні" eol_check
+
+# The project name must come from compose.yaml: the name of this folder gives an empty one.
+name_check() {
+  out=$( (unset COMPOSE_PROJECT_NAME; docker compose config 2>&1) )
+  echo "$out" | grep -qx 'name: pigeon-club' || { echo "$out" | sed -n 1,3p; return 1; }
+}
+step "назва проєкту з compose.yaml" name_check
+
+# Files that are not in git must not reach the images.
+for junk in pigeon/._web.py pigeon/core/._race.py simulator/._season.json tests/._conftest.py \
+  tests/core/._test_x.py pigeon/.DS_Store tests/core/.DS_Store; do
+  printf '\000\005\026\007\377\376' > "$junk" || exit 1
+done
+# Leftovers of an earlier interrupted run would give this run old data; failure here is not fatal.
+# --rmi local: an image left by an earlier run would be started instead of a build from this clone.
+docker compose --profile test down -v --remove-orphans --rmi local >/dev/null 2>&1
+
+# Inside an image: the process is not root, and everything under /srv belongs to root, is readable by
+# all, writable by the owner only, and every directory can be entered; no file from outside git is there.
+srv_check='if [ "$(id -u)" = 0 ]; then echo "процес працює від root"; exit 1; fi
+bad=$(find /srv ! -user root -o -perm /022 -o ! -perm -444 -o -type d ! -perm -111 2>&1)
+if [ -n "$bad" ]; then echo "$bad"; exit 1; fi
+junk=$(find /srv -name "._*" -o -name ".DS_Store")
+if [ -n "$junk" ]; then echo "$junk"; exit 1; fi'
+
+step "docker compose up -d --wait" docker compose up -d --wait
+step "вміст /srv у контейнері app" docker compose exec -T app sh -c "$srv_check"
+step "./scripts/test.sh" ./scripts/test.sh
+step "вміст /srv в образі tests" docker compose --profile test run --rm --no-deps tests sh -c "$srv_check"
+step "./scripts/check-simulator.sh" ./scripts/check-simulator.sh
+echo "check-clean-clone: OK"
+```
+
+**`README.md`** (В6-5).
+
+У розділі «Запуск» рядок «Зупинити: `docker compose down` (дані лишаються в томі `pgdata`).» замінюється на:
+
+> Зупинити: `docker compose down` (дані лишаються в томі `pigeon-club_pgdata`).
+>
+> Назву проєкту compose задано в `compose.yaml`: `pigeon-club`. Вона не залежить від назви папки, тож запуск працює і з папки, у назві якої немає латинських літер. Два наслідки:
+>
+> - Два клони репозиторію на одній машині ділять один проєкт і один том. Щоб запустити другий поруч: `COMPOSE_PROJECT_NAME=pigeon-2 APP_PORT=9090 docker compose up -d --wait`.
+> - Якщо старішу версію запускали з папки з іншою назвою, її дані лежать у томі `<назва папки>_pgdata` (`docker volume ls`), і новий запуск їх не бачить. Працювати з ними далі: `COMPOSE_PROJECT_NAME=<стара назва проєкту> docker compose up -d --wait`; стару назву показує початок назви тому. Видалити: `docker volume rm <назва тому>`.
+
+У таблиці «Тести й перевірки» клітинка «що робить» рядка `./scripts/check-clean-clone.sh` стає такою:
+
+> клон `HEAD` у нову тимчасову папку з назвою без латинських літер, із пробілом і апострофами, зроблений з `umask 077` (файли клона читає лише власник) і `core.autocrlf=true` (типове налаштування Git for Windows); у клон кладуться файли, яких немає в git (`._*`, `.DS_Store`); перевіряється, що текстові файли клона мають LF і що назва проєкту береться з `compose.yaml`; далі під окремою назвою проєкту compose і на порту 18080 виконується `docker compose up -d --wait`, перевірка вмісту `/srv` у контейнері `app` (права файлів, відсутність файлів поза git), `./scripts/test.sh`, та сама перевірка в образі `tests`, `./scripts/check-simulator.sh`; образи цього проєкту видаляються до і після прогону, тож щоразу збираються з клона; наприкінці `down -v` і видалення папки
+
+У розділ «Перевірено запуском» після абзацу «Права файлів у робочій папці» додається:
+
+> **Властивості робочої папки.** Крім прав файлів, запуск не залежить ще від трьох речей, яких git не фіксує. Назва папки: назву проєкту задано в `compose.yaml`. Закінчення рядків: `.gitattributes` тримає LF у робочій папці за будь-якого `core.autocrlf`. Файли-супутники `._*` і `.DS_Store`, які macOS додає поруч зі справжніми файлами: `.dockerignore` не пускає їх в образ. Усе це щоразу перевіряє `./scripts/check-clean-clone.sh` на Linux засобами git і оболонки (хмарне середовище розробки, amd64, 2026-12-14). На Windows і в Git Bash перевірку не запускали (`docs/MISSING.md`).
+
+**`docs/MISSING.md`** (В6-6).
+
+У розділ «Не робимо» додати рядок:
+
+- «Збирання образу з вмісту git, а не з робочої папки: файл, якого немає в git, але який лежить у `pigeon/`, `simulator/` чи `tests/`, потрапляє в образ. Файли `._*` і `.DS_Store` відсіює `.dockerignore`; `Thumbs.db`, `desktop.ini` і `…:Zone.Identifier` потрапляють і нічого не ламають (перевірено запуском); сторонній файл `.py` перевірятимуть `ruff` і `mypy`.»
+
+У розділ «Не перевірено: повторити на машині кандидата» додати рядок:
+
+- «Windows: клон із CRLF відтворено на Linux параметром `core.autocrlf=true`, а файли `._*` створено вручну. На Windows, у Git Bash і WSL жодної команди не запускали.»
+
+---
+
 ## Спроба 5: права файлів у образі
 
 Підстава: перевірка на машині кандидата 14 грудня (`docs/worklog.md`, останній рядок). Повторне ревʼю коду дало `VERDICT: PASS` (`docs/06-code-review-2.md`); цей розділ нічого в ньому не оскаржує. Розділ — перелік завдань для виконавця. Де він каже інакше, ніж специфікація, діє він як пізніший документ (Р-14). Усі запуски зроблено в цьому середовищі: Docker 29.10.1, buildx 0.39.1, BuildKit 0.35.1, amd64, з обхідними шляхами з `docs/05-environment.md`.
@@ -375,7 +567,7 @@ echo "check-clean-clone: OK"
 
 Ці правила діють у всіх кроках. Кожне має джерело.
 
-**Р-1. Назви сервісів і адреса.** У compose три сервіси: `db`, `app`, `simulator` (`M-1`). Для тестів є профіль `test` із сервісами `test-db` і `tests`. Застосунок слухає порт 8080 у контейнері. На машині опубліковано один порт: `${APP_PORT:-8080}`, тобто адреса за замовчуванням `http://localhost:8080` (`A-21`). Шляхи протоколу без префікса: `POST /events`, `GET /races/{race_id}/results` (`P-2`, `R-1`).
+**Р-1. Назви сервісів і адреса.** У compose три сервіси: `db`, `app`, `simulator` (`M-1`). Назва проєкту compose — `pigeon-club`, її задає перший рядок `compose.yaml` (спроба 6). Для тестів є профіль `test` із сервісами `test-db` і `tests`. Застосунок слухає порт 8080 у контейнері. На машині опубліковано один порт: `${APP_PORT:-8080}`, тобто адреса за замовчуванням `http://localhost:8080` (`A-21`). Шляхи протоколу без префікса: `POST /events`, `GET /races/{race_id}/results` (`P-2`, `R-1`).
 
 **Р-2. Команди перевірки.** Усі перевірки запускаються з кореня репозиторію і потребують лише Docker і оболонки `sh`; остання ще й `git` (`S-5`, камінь 8.4.7). Команди з `curl` у пунктах «Перевірка кроку» — це ручні перевірки виконавця, до цих скриптів вони не входять.
 
@@ -1043,7 +1235,7 @@ echo "check-clean-clone: OK"
 
    **docs/MISSING.md**: незроблені кроки (якщо є), перелік розділу «Не робимо» цього плану, неперевірена архітектура (якщо є). Зміни спроби 4 до README, `docs/ASSUMPTIONS.md` і `docs/MISSING.md` записано в завданнях В4-10 і В4-11 на початку плану.
 
-   **`./scripts/check-clean-clone.sh`**: відмовляється працювати, якщо `git status --porcelain` не порожній; клонує репозиторій у нову тимчасову папку; у клоні виконує з окремою назвою проєкту compose і `APP_PORT=18080`: `docker compose up -d --wait`, `./scripts/test.sh`, `./scripts/check-simulator.sh`; наприкінці `docker compose down -v` для цього окремого проєкту і видалення папки. Спроба 5 (завдання В5-1 на початку плану): клон робиться з `umask 077`; образи цього проєкту видаляються до і після прогону; після `up` і після `test.sh` перевіряються права файлів під `/srv`. Код виходу 0 лише коли всі команди дали 0.
+   **`./scripts/check-clean-clone.sh`**: відмовляється працювати, якщо `git status --porcelain` не порожній; клонує репозиторій у нову тимчасову папку; у клоні виконує з окремою назвою проєкту compose і `APP_PORT=18080`: `docker compose up -d --wait`, `./scripts/test.sh`, `./scripts/check-simulator.sh`; наприкінці `docker compose down -v` для цього окремого проєкту і видалення папки. Спроба 5 (завдання В5-1 на початку плану): клон робиться з `umask 077`; образи цього проєкту видаляються до і після прогону; після `up` і після `test.sh` перевіряються права файлів під `/srv`. Спроба 6 (завдання В6-1 на початку плану): клон робиться ще й з `core.autocrlf=true`, у папку без латинських літер, із файлами поза git; додано кроки про закінчення рядків і назву проєкту. Код виходу 0 лише коли всі команди дали 0.
 2. **Перший тест.** Т14.1 — запуск `./scripts/check-clean-clone.sh` до коміту змін цього кроку. Він падає з повідомленням `незакомічені зміни` і кодом 1: це доводить, що скрипт перевіряє саме те, що потрапить до рецензента, а не робочу папку. Після коміту — зелений.
 3. **Сценарії.**
    - Т14.1 (негативний): є незакомічені зміни → код 1.
@@ -1053,6 +1245,7 @@ echo "check-clean-clone: OK"
    - Т14.5 (спроба 4, В4-11): `git ls-files '*.pyc'` нічого не друкує; після запуску `python3 scratch/verify_examples.py` команда `git status --porcelain` нічого не друкує. Червоний стан: перша команда друкує `scratch/__pycache__/verify_examples.cpython-313.pyc`.
    - Т14.6 (спроба 4, В4-10): README має розділ «Хто має доступ» із трьома твердженнями завдання В4-10; `docs/ASSUMPTIONS.md` має рядок «Межа тіла» і слова «100 символів» у рядку `Р-8`; у `docs/MISSING.md` немає рядка про верхню межу тіла і є розділ «Вартість читання».
    - Т14.7, Т14.8, Т14.9 (спроба 5): описано в розділі «Спроба 5: права файлів у образі» на початку плану.
+   - Т14.10, Т14.11, Т14.12, Т14.13 (спроба 6): описано в розділі «Спроба 6: залежності від машини рецензента» на початку плану.
 4. **Підводні камені тесту.** Перевірка в робочій папці проходить завдяки файлам, яких немає в git: тому клон. Клон на тому самому порту зіткнеться з уже піднятим compose: тому окрема назва проєкту і порт 18080. Локальний клон використовує вже завантажені образи: «чистою машиною» він не є; у README чесно сказано, що перше збирання потребує доступу до публічного реєстру образів.
 5. **Гучне падіння.** Кожна команда скрипта з ненульовим кодом зупиняє скрипт із цим кодом і назвою команди. Незакомічені зміни → код 1 до будь-яких дій.
 6. **Сутність у базі.** Не потрібна.
@@ -1101,7 +1294,7 @@ echo "check-clean-clone: OK"
 | Z-7 | Т7.1, Т7.7 (кожен захід зберігається); крок 11 (таймери симулятора). |
 | Z-9, Z-10 | Т8.1 … Т8.10, Т9.1 … Т9.6; крок 13 (сторінка сезону). |
 | Z-11 | Розділи «Підхід» і «Не робимо»; крок 11; `docs/MISSING.md` (Т14.4). |
-| M-1 | Т14.7 (клон з `umask 077` піднімається, спроба 5); перевірка кроку 12 (три сервіси в `docker compose ps`); перевірка кроку 11 (`SIM CHECK PASS` у журналі працюючого compose); Т11.9 (симулятор не завершується, коли застосунок не відповідає). |
+| M-1 | Т14.7 (клон з `umask 077` піднімається, спроба 5); Т14.10 … Т14.12 (закінчення рядків, назва папки, файли поза git, спроба 6); перевірка кроку 12 (три сервіси в `docker compose ps`); перевірка кроку 11 (`SIM CHECK PASS` у журналі працюючого compose); Т11.9 (симулятор не завершується, коли застосунок не відповідає). |
 | M-2 | Т7.1 … Т7.19, Т8.1 … Т8.12; для метрів із будь-якою кількістю цифр у межах 100 символів окремо: Т6.8, Т6.10, Т7.19, Т8.11, Т8.12. Застосунок лишається здатним приймати й віддавати після ворожої події: Т4.22 … Т4.25, Т7.21, Т7.22, Т8.14, Т13.12. |
 | M-3 | Т11.5, Т11.6, Т11.11, Т11.13 (застосунок прийняв кожну подію симулятора; симулятор читає результати тим самим протоколом). |
 | M-4 | Т10.1 … Т10.3; Т9.6. |
@@ -1142,7 +1335,7 @@ echo "check-clean-clone: OK"
 | E-2 | Розділ «Не робимо»; сторінка без оформлення (крок 13). Перевірки не потребує. |
 | S-1 | Вимога до відправки; виконує кандидат. Тестом не перевіряється. |
 | S-2 | Р-13: коміт після кожного кроку, без переписування історії. Перевірка: `git log --oneline` показує окремі коміти кроків. |
-| S-3 | Т14.1 … Т14.3, Т14.7, Т14.8. |
+| S-3 | Т14.1 … Т14.3, Т14.7, Т14.8, Т14.10 … Т14.12. |
 | S-4, S-5, S-6 | Т14.2, Т14.4; усі команди Р-2 працюють лише з Docker. |
 | S-7 | README, розділи 4 і 8; `scripts/`, `scratch/`, `.claude/agents/` лишаються в репозиторії (Т14.4). |
 
