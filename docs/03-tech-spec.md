@@ -41,6 +41,17 @@
 | Запис числа метрів — до 100 символів: `normalize` відхиляє довший, `meters_value` для довшого повертає `None` | розділ 2.3, п. 3; розділ 3, пп. 2 і 3 | В4-1, В4-2 |
 | Модулі `RingIndex`, `is_identifier`, `MAX_METERS_TOKEN` | `docs/03-architecture.md`, розділ 9.1 | В4-1, В4-4, В4-7 |
 
+### Спроба 5: права файлів у образі (2026-12-14)
+
+Підстава: перевірка на машині кандидата 14 грудня (`docs/worklog.md`) і рішення планувальника в розділі «Спроба 5: права файлів у образі» `docs/02-plan.md`: образ залежав від прав файлів у робочій папці, і клон з `umask 077` не піднімався. Незгоди з рішенням плану немає. Окремо перевірено запуском на `python:3.14.11-slim-trixie`: файли 600 і 666, скопійовані `COPY`, після `RUN chmod -R u=rwX,go=rX /srv` мають `root 644`, каталоги `root 755`; `nobody` імпортує код і не може дописати у файл (`Permission denied`) **[вимір]**.
+
+| Що | Де в цьому документі | Завдання плану |
+|---|---|---|
+| Два рядки `RUN chmod -R u=rwX,go=rX /srv` (після останнього `COPY` кожного етапу, перед `USER nobody`) і коментар перед першим | розділ 5, лістинг `Dockerfile` і пояснення | В5-2 |
+| `check-clean-clone.sh`: клон з `umask 077`, видалення образів проєкту до і після прогону, перевірка прав у контейнері `app` і в образі `tests` | розділ 6, рядок «Чистий клон» | В5-1 |
+
+`docs/03-architecture.md` не змінено: у ньому немає ні `Dockerfile`, ні опису `check-clean-clone.sh`, а діаграма контейнерів і модель виконання від прав файлів не залежать.
+
 Вхід: `docs/00-task.md`, `docs/01-analysis.md`, `docs/01-grilling.md`, `docs/02-plan.md`. Аналіз і план тут заново не робляться. Ідентифікатори вимог (`M-1`, `F-3` …), припущень (`A-1` …), правил плану (`Р-1` … `Р-13`) і тестів (`Т6.4` …) — з цих документів.
 
 Як читати документ:
@@ -507,6 +518,9 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --only-binary=:all: -r requirements.txt
 COPY pigeon/ pigeon/
 COPY simulator/ simulator/
+# COPY keeps the modes of the working folder, and those depend on the umask of whoever cloned it.
+# Normalize them: files 644, directories 755, owner root. `nobody` can read everything, write nothing.
+RUN chmod -R u=rwX,go=rX /srv
 USER nobody
 EXPOSE 8080
 CMD ["python", "-m", "pigeon"]
@@ -516,6 +530,7 @@ USER root
 COPY requirements-test.txt pyproject.toml ./
 RUN pip install --no-cache-dir --only-binary=:all: -r requirements-test.txt
 COPY tests/ tests/
+RUN chmod -R u=rwX,go=rX /srv
 USER nobody
 CMD ["pytest"]
 ```
@@ -566,6 +581,7 @@ volumes:
 - Пароль `pigeon` — не секрет: образ вимагає непорожній `POSTGRES_PASSWORD` [Д4], порт бази назовні не публікується, усе працює в локальній мережі compose. Це не суперечить `M-6` («без ключів API»).
 - `test-db` на `tmpfs`: тестова база щоразу чиста і не займає диск рецензента; дані `db` вона не чіпає (Р-12).
 - `app` і `simulator` збираються з однієї цілі `runtime`; друге збирання бере все з кешу шарів.
+- Права файлів під `/srv` не залежать від робочої папки (спроба 5, план В5-2): `COPY` переносить права, з якими файли лежать у клоні, а вони залежать від `umask` того, хто клонував. Клон з `umask 077` (файли 600) давав `PermissionError` для `nobody` на власному коді, а робоча папка з правами 666 давала файли коду, які `nobody` міг змінити. Рядок `RUN chmod -R u=rwX,go=rX /srv` після останнього `COPY` кожного етапу зводить усе до 644 для файлів і 755 для каталогів із власником root.
 - Встановлення від `root`, запуск від `nobody`. `nobody` не має права писати в `/srv`, тому `pyproject.toml` вимикає кеш pytest (`-p no:cacheprovider`) і переносить кеші ruff і mypy в `/tmp` (`cache-dir`, `cache_dir`).
 
 ---
@@ -582,6 +598,7 @@ volumes:
 | Почати з чистої бази | `docker compose down -v` | том видалено |
 | Усі тести | `./scripts/test.sh` | код 0 лише коли все зелене |
 | Що всередині `test.sh` | `docker compose --profile test run --rm --build tests sh -c 'ruff check . && mypy && pytest'; код=$?; docker compose --profile test rm -sf test-db; exit $код` | `tests` чекає здорову `test-db`; спершу ruff і mypy, потім pytest (розділ 2.10) |
+| Чистий клон | `./scripts/check-clean-clone.sh` | клон `HEAD` з `umask 077` у нову тимчасову папку; образи проєкту видаляються до і після прогону (`down -v --remove-orphans --rmi local`), тож щоразу збираються з клона; кроки: `docker compose up -d --wait`, перевірка прав у контейнері `app`, `./scripts/test.sh`, перевірка прав в образі `tests`, `./scripts/check-simulator.sh`. Перевірка прав: процес не root, усе під `/srv` належить root, читається всіма, пишеться лише власником, кожен каталог прохідний (спроба 5, план В5-1) |
 | Перевірки рівня 3 | `./scripts/check-persistence.sh`, `check-simulator.sh`, `check-platforms.sh`, `check-clean-clone.sh` | як у Р-2 плану |
 
 ---
